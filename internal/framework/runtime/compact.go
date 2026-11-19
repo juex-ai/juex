@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/juex-ai/juex/internal/foundation/cancellation"
@@ -204,6 +205,10 @@ func (e *Engine) compactLockedForContextWindowWithHealthReservation(ctx context.
 	if err != nil {
 		return CompactionResult{}, e.reportCompactionError(turnID, reason, auto, newCompactionError(ctx, err))
 	}
+	// Projection-only contributions belong in recitation, outside the summary.
+	summaryState.Contributions = slices.DeleteFunc(summaryState.Contributions, func(part runtimemodule.OwnedCompactionContribution) bool {
+		return part.Section == ""
+	})
 	newSummaryMessage := func(summary string) llm.Message {
 		msg := llm.TextMessage(llm.RoleUser, compactMessageText(appendCompactionInputReferences(summary, retainedInputReferences)))
 		msg.Kind = llm.MessageKindCompact

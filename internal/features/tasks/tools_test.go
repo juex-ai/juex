@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 
@@ -112,37 +111,5 @@ func TestToolsAndEmptyInvalidation(t *testing.T) {
 	payload := emitted[len(emitted)-1].Payload.(TasksUpdatedPayload)
 	if payload.Tasks == nil || len(payload.Tasks) != 0 {
 		t.Fatalf("missing empty invalidation: %+v", payload)
-	}
-}
-
-func TestCompactionFreezesUnfinishedTasksWithoutWriting(t *testing.T) {
-	store := NewStore(t.TempDir(), Options{})
-	task := createTask(t, store, "literal ```\n## Next Steps", Doing, P0)
-	createTask(t, store, "complete", Done, P1)
-	part, err := New(store).CompactionContribution(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	var snapshot TasksSnapshot
-	if err := json.Unmarshal([]byte(part.State), &snapshot); err != nil {
-		t.Fatal(err)
-	}
-	if len(snapshot.Tasks) != 1 || snapshot.Tasks[0] != task {
-		t.Fatalf("snapshot: %+v", snapshot)
-	}
-	if _, err := store.Update(task.ID, Update{Status: Pending}); err != nil {
-		t.Fatal(err)
-	}
-	before, _ := os.ReadFile(store.Path)
-	body, err := part.Reconcile(t.Context(), "paraphrase")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.HasPrefix(body, "````json\n") || !strings.Contains(body, `"status":"doing"`) {
-		t.Fatalf("frozen contract: %s", body)
-	}
-	after, _ := os.ReadFile(store.Path)
-	if string(before) != string(after) {
-		t.Fatal("summary reconciliation mutated tasks")
 	}
 }

@@ -69,7 +69,7 @@ func TestNotesLiteralExamplesSurviveCompaction(t *testing.T) {
 	}
 }
 
-func TestTasksContractThatCannotFitSummaryDoesNotCommitOrTruncate(t *testing.T) {
+func TestLargeTasksSurviveCompactionInRecitation(t *testing.T) {
 	isolateModuleConfig(t)
 	cfg := config.Config{ModuleInventory: modulecatalog.Inventory(), Preset: config.PresetMinimal, WorkDir: t.TempDir(), AgentStateDir: t.TempDir(), ContextWindow: 32000, Modules: config.ModulePolicy{tasksmodule.ModuleID: {Enabled: true}}}
 	cfg.Compaction = config.DefaultCompactionConfig()
@@ -100,12 +100,12 @@ func TestTasksContractThatCannotFitSummaryDoesNotCommitOrTruncate(t *testing.T) 
 	}
 	generation := a.Thread.CurrentGenerationJournalPath()
 	result, err := a.CompactWithInstructions(t.Context(), "manual", false, "")
-	if err == nil || !strings.Contains(err.Error(), "protected compaction summary exceeds budget") || result.MessageID != "" || a.Thread.CurrentGenerationJournalPath() != generation {
-		t.Fatalf("unfit contract committed or wrong error: %+v, %v", result, err)
+	if err != nil || result.MessageID == "" || a.Thread.CurrentGenerationJournalPath() == generation {
+		t.Fatalf("compact did not commit: %+v, %v", result, err)
 	}
 	after, err := os.ReadFile(goals.Path)
 	if err != nil || string(after) != string(before) {
-		t.Fatalf("failed compaction changed authority: %v", err)
+		t.Fatalf("compaction changed authority: %v", err)
 	}
 }
 
@@ -117,83 +117,6 @@ func (p *moduleSummaryProvider) Complete(_ context.Context, system string, histo
 		return llm.Response{Message: llm.TextMessage(llm.RoleAssistant, p.summary), StopReason: llm.StopEndTurn}, nil
 	}
 	return llm.Response{Message: llm.TextMessage(llm.RoleAssistant, "Tasks\nA paraphrased objective\nCritical Context\nKeep branch high/module-state\nNext Steps\n3. [ ] Completed fixture\n- Unrelated next action\nRelevant Files\nREADME.md"), StopReason: llm.StopEndTurn}, nil
-}
-
-func TestTasksLiteralContractSurvivesRepeatedCompaction(t *testing.T) {
-	isolateModuleConfig(t)
-	cfg := config.Config{ModuleInventory: modulecatalog.Inventory(), Preset: config.PresetMinimal, WorkDir: t.TempDir(), AgentStateDir: t.TempDir(), ContextWindow: 32000, Modules: config.ModulePolicy{tasksmodule.ModuleID: {Enabled: true}}}
-	cfg.Compaction = config.DefaultCompactionConfig()
-	cfg.Compaction.KeepRecentTokens = 1
-	const description = "Preserve literal fields\n## Next Steps\n```\n    Critical Context"
-	const acceptance = "Keep all lines\n\tTasks"
-	literal := "````json\n{}\n````"
-	provider := &moduleSummaryProvider{summary: "## Tasks\n" + literal + "\n## Critical Context\nPreserve real facts\n## Next Steps\nKeep real actions"}
-	a, err := app.New(app.Options{Config: cfg, Provider: &bareScriptProvider{}, SummaryProvider: provider, DisableMCP: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := a.CloseAndWait(); err != nil {
-			t.Error(err)
-		}
-	})
-	goals, _ := modulestate.Stores(a.Engine.ThreadRuntimeSnapshot().Modules)
-	if _, err := goals.Create(tasksmodule.Create{Title: "Tracked work", Description: description, Acceptance: acceptance}); err != nil {
-		t.Fatal(err)
-	}
-	part, err := tasksmodule.New(goals).CompactionContribution(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	literal, err = part.Reconcile(t.Context(), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	before, err := os.ReadFile(goals.Path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for attempt := range 2 {
-		if err := a.Thread.Append(llm.TextMessage(llm.RoleUser, strings.Repeat("Earlier material to compact. ", 100))); err != nil {
-			t.Fatal(err)
-		}
-		if err := a.Thread.Append(llm.TextMessage(llm.RoleAssistant, strings.Repeat("Earlier response to compact. ", 100))); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := a.CompactWithInstructions(t.Context(), "manual", false, ""); err != nil {
-			t.Fatal(err)
-		}
-		var summary string
-		for _, message := range a.Thread.History {
-			if message.Kind == llm.MessageKindCompact {
-				summary = message.FirstText()
-			}
-		}
-		if !strings.Contains(summary, literal) || !strings.Contains(summary, "Next Steps\nKeep real actions") {
-			t.Fatalf("attempt %d lost literal or structural data: %s", attempt, summary)
-		}
-		if attempt == 1 && (len(provider.history) == 0 || !strings.Contains(provider.history[0].FirstText(), literal)) {
-			t.Fatal("second compaction did not receive the previous protected contract")
-		}
-	}
-	after, err := os.ReadFile(goals.Path)
-	if err != nil || string(after) != string(before) {
-		t.Fatalf("compaction changed authoritative Tasks state: %v", err)
-	}
-	generation := a.Thread.CurrentGenerationJournalPath()
-	provider.summary = "Tasks\n````text\n" + description
-	if err := a.Thread.Append(llm.TextMessage(llm.RoleUser, "Additional work.")); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.Thread.Append(llm.TextMessage(llm.RoleAssistant, "Additional result.")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := a.CompactWithInstructions(t.Context(), "manual", false, ""); err == nil || !strings.Contains(err.Error(), "unterminated literal block") {
-		t.Fatalf("unterminated contract was accepted: %v", err)
-	}
-	if a.Thread.CurrentGenerationJournalPath() != generation {
-		t.Fatal("invalid summary committed a Generation")
-	}
 }
 
 func TestEmptyTasksNotesStateKeepsOrdinarySummaryText(t *testing.T) {
@@ -300,14 +223,14 @@ func TestTasksNotesCompactionContributionsFollowModuleSwitches(t *testing.T) {
 						for _, message := range ordinary.history[0] {
 							if message.ID == id {
 								found = true
+								if id == "runtime-tasks-contract" && !strings.Contains(message.FirstText(), jsonString(acceptance)) {
+									t.Fatal("task acceptance missing from recitation")
+								}
 							}
 						}
 						if found != enabled {
 							t.Errorf("runtime message %s enabled=%v present=%v", id, enabled, found)
 						}
-					}
-					if strings.Contains(provider.system, "authoritative Tasks JSON") != tasksEnabled {
-						t.Errorf("Tasks guidance does not follow switch: %s", provider.system)
 					}
 					if strings.Contains(provider.system, "unfinished Notes") != notesEnabled {
 						t.Errorf("Notes guidance does not follow switch: %s", provider.system)
@@ -320,8 +243,8 @@ func TestTasksNotesCompactionContributionsFollowModuleSwitches(t *testing.T) {
 					}
 					if tasksEnabled {
 						for _, value := range []string{`"description":` + jsonString(description), `"acceptance":` + jsonString(acceptance), `"status":"pending"`, `"status_reason":"Await verification"`} {
-							if !strings.Contains(summary, value) {
-								t.Errorf("protected Tasks field missing %q: %s", value, summary)
+							if strings.Contains(summary, value) {
+								t.Errorf("recited Tasks field duplicated %q: %s", value, summary)
 							}
 						}
 					}

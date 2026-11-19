@@ -84,9 +84,13 @@ func TestNewContextStopsBeforeGenerationWhenModuleStateCannotClear(t *testing.T)
 	}
 	installThreadStateModulesWithStores(t, engine, tasks, notesmodule.NewNotesStore(engine.Thread.Dir))
 
+	engine.autoCompactFailures = 3
 	err = engine.NewContext(context.Background())
 	if err == nil || !strings.Contains(err.Error(), `module "notes" clear context state`) {
 		t.Fatalf("NewContext() error = %v", err)
+	}
+	if engine.autoCompactFailures != 3 {
+		t.Fatal("failed renewal cleared compaction failures")
 	}
 	tasksAfter, err := os.ReadFile(tasks.Path)
 	if err != nil {
