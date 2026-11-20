@@ -3242,7 +3242,7 @@ func TestMakeTargetsRunGoTestsDirectly(t *testing.T) {
 		{target: "test", want: `PATH="$(scripts/ensure-ripgrep.sh):$PATH" go test ./...`},
 		{target: "race", want: `PATH="$(scripts/ensure-ripgrep.sh):$PATH" go test ./... -race -count=1`},
 		{target: "integration-contracts", want: `PATH="$(scripts/ensure-ripgrep.sh):$PATH" go test -tags=integration ./tests/e2e/... -skip '^TestLiveConfigs_' -count=1 -v`},
-		{target: "integration-live", want: `PATH="$(scripts/ensure-ripgrep.sh):$PATH" go test -tags=integration ./tests/e2e/... -run '^TestLiveConfigs_' -count=1 -v`},
+		{target: "integration-live", want: `PATH="$(scripts/ensure-ripgrep.sh):$PATH" go test -timeout=60m -tags=integration ./tests/e2e/... -run '^TestLiveConfigs_' -count=1 -v`},
 	} {
 		t.Run(tt.target, func(t *testing.T) {
 			cmd := exec.Command(makePath, "-n", tt.target)
