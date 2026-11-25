@@ -3,8 +3,10 @@ package e2e
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -97,5 +99,68 @@ func TestEndToEnd_MemoryWorkerCorrectsDecisionWithoutNewAttempt(t *testing.T) {
 	workers, err := supervisor.ThreadStore.List()
 	if err != nil || len(workers) != 2 {
 		t.Fatalf("expected Main and one Worker: %+v %v", workers, err)
+	}
+}
+
+type recoveringMemoryProvider struct {
+	failed atomic.Bool
+	correctingMemoryProvider
+}
+
+const upstreamOverload = "openai responses stream: 503 Service Unavailable: auth_unavailable: no auth available; last upstream error: server_is_overloaded"
+
+func (p *recoveringMemoryProvider) Complete(ctx context.Context, system string, history []llm.Message, tools []llm.ToolSpec) (llm.Response, error) {
+	if p.failed.CompareAndSwap(false, true) {
+		return llm.Response{}, errors.New(upstreamOverload)
+	}
+	return p.correctingMemoryProvider.Complete(ctx, system, history, tools)
+}
+
+func TestEndToEnd_MemoryWorkerRecoversFromUpstreamOverload(t *testing.T) {
+	isolateModuleConfig(t)
+	home := t.TempDir()
+	api, user := startMemoryFixture(t, home, mc.Basic)
+	source := mc.Source{FleetID: user.FleetID, AgentID: user.AgentID, ThreadID: user.ThreadID, GenerationID: "g000001", From: 1, Through: 1}
+	receipt, err := api.Propose(t.Context(), user, mc.Proposal{Key: "overload-recovery", Text: "Keep release notes concise", Reason: "Explicit user request", Sources: []mc.Source{source}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := memoryAgentConfig(t, home, "supervisor")
+	cfg.MemoryProfile = mc.ProfileSupervisor
+	cfg.Modules["worker-threads"] = config.ModuleSettings{Enabled: true}
+	supervisor := memoryApp(t, cfg, &recoveringMemoryProvider{})
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	sawFailure := false
+	for {
+		receipt, err = api.Result(ctx, user, receipt.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if receipt.State == "pending" && receipt.Attempts == 1 && !sawFailure {
+			workers, err := supervisor.Workers().List()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(workers) != 1 || workers[0].LastTurnID == "" || !strings.Contains(receipt.Reason, workers[0].LastTurnID) || !strings.Contains(receipt.Reason, upstreamOverload) {
+				t.Fatalf("pending receipt missing Worker failure: %+v, workers=%+v", receipt, workers)
+			}
+			sawFailure = true
+		}
+		if receipt.Committed || receipt.State == "failed" {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-time.After(25 * time.Millisecond):
+		}
+	}
+	if !sawFailure || !receipt.Committed || receipt.Attempts != 2 || len(receipt.EntryIDs) != 1 {
+		t.Fatalf("unexpected recovery: %+v", receipt)
+	}
+	entry, err := api.Read(ctx, user, mc.ReadRequest{ID: receipt.EntryIDs[0]})
+	if err != nil || entry.Revision != 1 {
+		t.Fatalf("expected one committed revision: %+v, %v", entry, err)
 	}
 }
