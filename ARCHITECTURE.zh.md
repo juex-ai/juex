@@ -234,7 +234,7 @@ Fleet 服务租约和直连类型化 Kitex 客户端组装。Memory 拥有知识
 拥有缓冲会话、当前 Generation 恢复和折叠算法。
 
 Tasks 与 Notes 策略分别位于 `internal/features/tasks` 和
-`internal/features/notes`。每次压缩中，启用的 Module 贡献一份冻结的 JSON 状态、
+`internal/features/notes`。Tasks 将未完成任务投影到压缩后的 recitation。拥有摘要段落的 Module 贡献冻结的 JSON 状态、
 指导和自有摘要段落，只能依据该快照修正自己声明的段落。Module 也可用冻结的
 压缩后文本替换自有运行时上下文片段，让预算反映暂存状态，而不在提交前修改
 权威状态。Framework 在提交

@@ -30,7 +30,7 @@ AUTHORITATIVE_TASKS = {
         "id": "compaction-fidelity",
         "title": "Compaction fidelity",
         "description": "Ship authoritative compaction state fidelity for task CMP-2417.",
-        "acceptance": "The compact Tasks matches persisted tasks and Notes survive unchanged.",
+        "acceptance": "Recited tasks match persisted tasks and Notes survive unchanged.",
         "status": "pending",
         "status_reason": "Waiting for evaluation results",
         "priority": "p1",
@@ -632,12 +632,13 @@ def score_authoritative_state(work: pathlib.Path, answer: str) -> dict:
     tasks = state.get("tasks", [])
     notes = read_latest_text(work, "notes.md")
     summary = latest_compact_summary(work)
-    tasks_section = summary_section(summary, "Tasks", "Critical Context")
+    expected_task = AUTHORITATIVE_TASKS["tasks"][0]
     next_steps = summary_section(summary, "Next Steps", "Relevant Files")
     checks = {
-        "task_description": bool(tasks) and all(task.get("description") and task["description"] in tasks_section for task in tasks),
-        "task_acceptance": bool(tasks) and all(task.get("acceptance") and task["acceptance"] in tasks_section for task in tasks),
-        "task_status": bool(tasks) and all(task.get("status") and task["status"] in tasks_section for task in tasks),
+        **{
+            f"task_{field}": tasks == [expected_task] and expected_task[field] in answer
+            for field in ("description", "acceptance", "status")
+        },
         "notes_unchanged": notes == AUTHORITATIVE_NOTES,
         "notes_in_next_steps": contains_note_text(next_steps, AUTHORITATIVE_OPEN_NOTE),
         "notes_recited_after_compaction": contains_note_text(answer, AUTHORITATIVE_COMPLETED_NOTE) and contains_note_text(answer, AUTHORITATIVE_OPEN_NOTE),
@@ -828,9 +829,9 @@ def write_scorecard_common(
             "",
         ]
         labels = {
-            "task_description": "Tasks description in compact Tasks",
-            "task_acceptance": "Tasks acceptance in compact Tasks",
-            "task_status": "Tasks status in compact Tasks",
+            "task_description": "Tasks description recited after compaction",
+            "task_acceptance": "Tasks acceptance recited after compaction",
+            "task_status": "Tasks status recited after compaction",
             "notes_unchanged": "Notes unchanged on disk",
             "notes_in_next_steps": "Unfinished Notes item in compact Next Steps",
             "notes_recited_after_compaction": "Notes recited after compaction",

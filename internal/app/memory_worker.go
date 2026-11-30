@@ -63,6 +63,9 @@ func (a *App) runMemoryAssignment(ctx context.Context, assignment mc.Assignment)
 		if readErr == nil && (receipt.State == "applied" || receipt.State == "no_change" || receipt.State == "rejected") {
 			return
 		}
+		if resultErr == nil && status.State == agent.WorkerThreadStateFailed && status.LastError != "" {
+			resultErr = fmt.Errorf("memory Worker turn %s failed: %s", status.LastTurnID, status.LastError)
+		}
 		if resultErr == nil {
 			resultErr = fmt.Errorf("memory assignment ended without a decision: %s", receipt.State)
 		}

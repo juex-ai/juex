@@ -18,6 +18,7 @@ import (
 	"github.com/juex-ai/juex/internal/app/modulecatalog"
 	"github.com/juex-ai/juex/tests/testsupport/modulestate"
 
+	notesmodule "github.com/juex-ai/juex/internal/features/notes"
 	tasksmodule "github.com/juex-ai/juex/internal/features/tasks"
 	"github.com/juex-ai/juex/internal/foundation/llm"
 	"github.com/juex-ai/juex/internal/framework/runtime"
@@ -30,7 +31,7 @@ func TestEndToEnd_AnthropicCompactionRecoversFromReasoningBudgetExhaustionWithin
 	const tasks = "Preserve task CMP-2417."
 	const acceptance = "Keep the exact branch and pending check."
 	const note = "Run the live compaction evaluation."
-	const summary = "Tasks\n" + tasks + "\n" + acceptance + "\nStatus: success\nCritical Context\nhigh/context-projection\nNext Steps\n" + note
+	const summary = "Tasks\nResume prior work\nCritical Context\nhigh/context-projection\nNext Steps\n" + note
 	var mu sync.Mutex
 	var budgets []int
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -55,7 +56,7 @@ func TestEndToEnd_AnthropicCompactionRecoversFromReasoningBudgetExhaustionWithin
 			budgets = append(budgets, request.MaxTokens)
 			summaryAttempt := len(budgets)
 			mu.Unlock()
-			for _, want := range []string{tasks, acceptance, note, "high/context-projection"} {
+			for _, want := range []string{note, "high/context-projection"} {
 				if !strings.Contains(string(request.Messages), want) {
 					t.Errorf("summary request missing authoritative value %q", want)
 				}
@@ -131,15 +132,7 @@ func TestEndToEnd_AnthropicCompactionRecoversFromReasoningBudgetExhaustionWithin
 	if _, err := notes.Update("- [ ] " + note); err != nil {
 		t.Fatal(err)
 	}
-	part, err := tasksmodule.New(goals).CompactionContribution(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	canonical, err := part.Reconcile(t.Context(), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	committedSummary := "Tasks\n" + canonical + "\nCritical Context\nhigh/context-projection\nConstraints & Preferences\nProgress\nKey Decisions\nNext Steps\n- [ ] " + note + "\nRelevant Files\nTool Failures"
+	committedSummary := "Tasks\nResume prior work\nCritical Context\nhigh/context-projection\nConstraints & Preferences\nProgress\nKey Decisions\nNext Steps\n- [ ] " + note + "\nRelevant Files\nTool Failures"
 	for i := 0; i < 8; i++ {
 		for _, message := range []llm.Message{
 			llm.TextMessage(llm.RoleUser, "Branch: high/context-projection. "+strings.Repeat("old context ", 50)),
@@ -246,19 +239,19 @@ func testChatCompactionProtectedStateBudget(t *testing.T, outcome string) {
 		}
 		return provider
 	}
-	cfg := config.Config{ModuleInventory: modulecatalog.Inventory(), Preset: config.PresetMinimal, WorkDir: t.TempDir(), AgentStateDir: t.TempDir(), ContextWindow: 16000, Modules: config.ModulePolicy{tasksmodule.ModuleID: {Enabled: true}}, Compaction: config.DefaultCompactionConfig()}
+	cfg := config.Config{ModuleInventory: modulecatalog.Inventory(), Preset: config.PresetMinimal, WorkDir: t.TempDir(), AgentStateDir: t.TempDir(), ContextWindow: 16000, Modules: config.ModulePolicy{notesmodule.ModuleID: {Enabled: true}}, Compaction: config.DefaultCompactionConfig()}
 	cfg.Compaction.KeepRecentTokens = 1
 	a, err := app.New(app.Options{Config: cfg, Provider: newProvider("backup"), SummaryProvider: newProvider("primary"), DisableMCP: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = a.CloseAndWait() })
-	tasks, _ := modulestate.Stores(a.Engine.ThreadRuntimeSnapshot().Modules)
+	_, notes := modulestate.Stores(a.Engine.ThreadRuntimeSnapshot().Modules)
 	acceptance := strings.TrimSpace(strings.Repeat("exact acceptance ", 30))
-	if _, err := tasks.Create(tasksmodule.Create{Title: "CMP-1003", Description: "Keep exact state", Acceptance: acceptance}); err != nil {
+	if _, err := notes.Update("- [ ] " + acceptance); err != nil {
 		t.Fatal(err)
 	}
-	before, err := os.ReadFile(tasks.Path)
+	before, err := os.ReadFile(notes.Path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,8 +282,8 @@ func testChatCompactionProtectedStateBudget(t *testing.T, outcome string) {
 			t.Fatalf("lost protected state: %s", summary)
 		}
 	}
-	after, err := os.ReadFile(tasks.Path)
+	after, err := os.ReadFile(notes.Path)
 	if err != nil || string(after) != string(before) {
-		t.Fatalf("changed task authority: %v", err)
+		t.Fatalf("changed notes authority: %v", err)
 	}
 }

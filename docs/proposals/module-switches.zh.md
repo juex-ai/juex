@@ -47,7 +47,7 @@ Memory 的共享服务契约由其 [实现 README](../../internal/features/memor
 
 本轮不额外增加以下模块开关：
 
-- 自动压缩、摘要生成与工具输出预算：暂沿用 Runtime 配置和通用机制。关闭 context-control 只关闭模型侧工具与容量提醒；宿主 `/new`、`/compact` 和配置允许的自动压缩继续可用。Tasks/Notes 的专用摘要贡献随对应模块关闭。
+- 自动压缩、摘要生成与工具输出预算：暂沿用 Runtime 配置和通用机制。关闭 context-control 只关闭模型侧工具与容量提醒；宿主 `/new`、`/compact` 和配置允许的自动压缩继续可用。Tasks recitation 和 Notes 摘要贡献遵循各自的模块开关。
 - Thread、Input、Turn、Generation、Journal、Usage、事件持久化、取消和恢复：属于核心生命周期，不通过功能模块开关拆散。
 - Sandbox、基础进程环境、模型选择/回退、Provider 适配：继续使用原有配置，不由 preset 隐式更改。
 - 独立媒体模块、错误台账模块、通用状态展示模块：不列入此次 18 项。保留现有基础机制；审计报告中的后续边界建议不等于已经承诺新增这些配置项。

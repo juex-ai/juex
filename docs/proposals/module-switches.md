@@ -47,7 +47,7 @@ Advanced-tool suggestions depend on effective capabilities rather than preset na
 
 This iteration does not add Module switches for the following:
 
-- Automatic compaction, summary generation, and tool-output budgets retain Runtime configuration and generic mechanisms. Disabling `context-control` removes model-facing tools and capacity reminders; host `/new`, `/compact`, and configuration-enabled automatic compaction remain available. Tasks/Notes-specific summary contributions follow their own Module switches.
+- Automatic compaction, summary generation, and tool-output budgets retain Runtime configuration and generic mechanisms. Disabling `context-control` removes model-facing tools and capacity reminders; host `/new`, `/compact`, and configuration-enabled automatic compaction remain available. Tasks recitation and Notes summary contributions follow their own Module switches.
 - Thread, Input, Turn, Generation, Journal, Usage, durable events, cancellation, and recovery remain core lifecycle responsibilities.
 - Sandbox, basic process environment, model selection/fallback, and Provider adapters retain their existing configuration and are not implicitly changed by presets.
 - Separate media, failure-ledger, and generic status-presentation Modules are not among these 18 items. Existing foundations remain; the audit's later boundary recommendations are not commitments to add those configuration options.

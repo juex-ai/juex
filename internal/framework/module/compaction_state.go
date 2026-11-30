@@ -60,7 +60,10 @@ func CollectCompactionContributions(ctx context.Context, budget CompactionBudget
 		}
 		for _, owned := range parts {
 			part := owned.CompactionContribution
-			if part.State == "" && part.Guidance == "" && part.Section == "" && part.Reconcile == nil && len(part.ContextReplacements) == 0 {
+			if part.State == "" && part.Guidance == "" && part.Section == "" && part.Reconcile == nil {
+				if len(part.ContextReplacements) > 0 {
+					contributions = append(contributions, owned)
+				}
 				continue
 			}
 			if !json.Valid([]byte(part.State)) || !utf8.ValidString(part.State) || !utf8.ValidString(part.Guidance) {

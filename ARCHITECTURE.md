@@ -288,7 +288,7 @@ The Thread [chunked-write Module](internal/features/chunkedwrite/README.md) owns
 its buffered sessions, current-Generation recovery and folding algorithm.
 
 Tasks and Notes policies live in `internal/features/tasks` and
-`internal/features/notes`. Enabled Modules contribute one frozen JSON state,
+`internal/features/notes`. Tasks project unfinished records into post-compaction recitation. Modules that own summary sections contribute frozen JSON state,
 guidance, and an owned summary section per compaction operation. A Module may
 reconcile only its declared section using that snapshot. It may also replace its
 owned runtime-context fragments with frozen post-compaction text, so the budget

@@ -43,6 +43,7 @@ func (e *Engine) newContextLocked(ctx context.Context, allowActive bool) error {
 	defer func() {
 		e.pendingLifecycleMu.Unlock()
 		if renewed {
+			e.autoCompactFailures = 0
 			e.finishContextRenewal(ctx, current.Modules)
 		}
 	}()

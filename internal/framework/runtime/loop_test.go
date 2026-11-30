@@ -1964,10 +1964,11 @@ func TestTurn_AutoCompactionCircuitBreakerStopsRepeatedSummaryAttempts(t *testin
 		},
 	}
 	eng, _ := newEngine(t, prov, false)
-	eng.ContextWindow = 2000
+	eng.ContextWindow = 32000
 	eng.Compaction = DefaultCompactionPolicy()
-	eng.Compaction.ReserveTokens = 1930
-	if err := eng.Thread.Append(llm.TextMessage(llm.RoleUser, strings.Repeat("old ", 80))); err != nil {
+	eng.Compaction.ReserveTokens = 30000
+	eng.Compaction.KeepRecentTokens = 1
+	if err := eng.Thread.Append(llm.TextMessage(llm.RoleUser, strings.Repeat("old ", 3000))); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1977,12 +1978,34 @@ func TestTurn_AutoCompactionCircuitBreakerStopsRepeatedSummaryAttempts(t *testin
 		}
 	}
 	before := prov.called
+	if before != 3 {
+		t.Fatalf("expected three failed summary requests, got %d", before)
+	}
 	_, err := eng.Turn(context.Background(), "latest")
 	if err == nil || !strings.Contains(err.Error(), "auto compaction paused after 3 consecutive failures") {
 		t.Fatalf("err = %v", err)
 	}
 	if prov.called != before {
 		t.Fatalf("provider calls after circuit breaker = %d, want %d", prov.called, before)
+	}
+	if err := eng.NewContext(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	// Cross the same trigger in the renewed generation.
+	for _, role := range []llm.Role{llm.RoleUser, llm.RoleAssistant} {
+		if err := eng.Thread.Append(llm.TextMessage(role, strings.Repeat("context ", 2000))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prov.responses = []llm.Response{
+		{Message: llm.TextMessage(llm.RoleAssistant, "new summary"), StopReason: llm.StopEndTurn},
+		{Message: llm.TextMessage(llm.RoleAssistant, "continued"), StopReason: llm.StopEndTurn},
+	}
+	if _, err := eng.Turn(t.Context(), "continue"); err != nil {
+		t.Fatal(err)
+	}
+	if prov.called != before+2 {
+		t.Fatalf("renewed generation made %d calls, want summary and continuation", prov.called-before)
 	}
 }
 
@@ -3039,31 +3062,8 @@ func TestCompactCarriesAuthoritativeStateAndMergesInstructionSources(t *testing.
 			t.Fatalf("summary request missing authoritative state %q:\n%s", want, body)
 		}
 	}
-	const stateOpen = "<authoritative-thread-state>\n"
-	const stateClose = "\n</authoritative-thread-state>"
-	start, end := strings.Index(body, stateOpen), strings.Index(body, stateClose)
-	if start < 0 || end < start {
-		t.Fatalf("missing authoritative state: %s", body)
-	}
-	var parts []struct {
-		Owner string
-		State json.RawMessage
-	}
-	if err := json.Unmarshal([]byte(body[start+len(stateOpen):end]), &parts); err != nil {
-		t.Fatal(err)
-	}
-	var tasks tasksmodule.TasksSnapshot
-	for _, part := range parts {
-		if part.Owner == "tasks" {
-			if err := json.Unmarshal(part.State, &tasks); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	if tasks.Tasks[0].Description != "Ship authoritative compaction state" ||
-		tasks.Tasks[0].Acceptance != "The persisted tasks remains exact:\n- [ ] preserve acceptance line one\n- [ ] preserve acceptance line two" ||
-		tasks.Tasks[0].Status != tasksmodule.Todo {
-		t.Fatalf("summary tasks contract = %+v", tasks)
+	if strings.Contains(body, "Ship authoritative compaction state") {
+		t.Fatal("recited task was copied into the summary request")
 	}
 }
 
@@ -4073,10 +4073,8 @@ func TestCompactSummaryRetryReusesAuthoritativeStateSnapshot(t *testing.T) {
 	}
 	for i, history := range provider.histories {
 		body := history[0].FirstText()
-		for _, want := range []string{"Original compact tasks", "Original acceptance", "original compact note"} {
-			if !strings.Contains(body, want) {
-				t.Fatalf("request %d missing snapshot value %q:\n%s", i+1, want, body)
-			}
+		if !strings.Contains(body, "original compact note") || strings.Contains(body, "Original compact tasks") {
+			t.Fatalf("request %d should carry the Notes snapshot and leave Tasks in recitation", i+1)
 		}
 		if strings.Contains(body, "Mutated after") || strings.Contains(body, "mutated after") {
 			t.Fatalf("request %d used state mutated during retry:\n%s", i+1, body)
@@ -4098,6 +4096,9 @@ func TestCompactSummaryRetryReusesAuthoritativeStateSnapshot(t *testing.T) {
 				t.Fatalf("request %d epoch did not preserve authoritative summary state", i+1)
 			}
 		}
+	}
+	if !strings.Contains(messagesText(eng.ActiveContext().Messages), "Mutated after the first summary request") {
+		t.Fatal("next recitation lost the updated task")
 	}
 }
 
