@@ -497,7 +497,30 @@ func TestWeb_RuntimeToolCatalogIncludesMCPDescriptorsWithoutOpeningThread(t *tes
 }
 
 func TestWeb_RemoteMCPToolRoundTrip(t *testing.T) {
-	remote := newWebRemoteMCPServer(t)
+	t.Run("modern", func(t *testing.T) {
+		testWebRemoteMCPToolRoundTrip(t, newWebRemoteMCPServer(t))
+	})
+	t.Run("legacy sessionless", func(t *testing.T) {
+		handler := webRemoteMCPHandler()
+		remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case r.Header.Get("Mcp-Method") == "server/discover":
+				http.Error(w, "legacy server", http.StatusNotFound)
+			case r.Method == http.MethodGet:
+				t.Error("unexpected standalone GET for sessionless tools")
+				w.Header().Set("Content-Type", "text/event-stream")
+				fmt.Fprint(w, "retry: 1\n\n")
+			default:
+				handler.ServeHTTP(w, r)
+			}
+		}))
+		t.Cleanup(remote.Close)
+		testWebRemoteMCPToolRoundTrip(t, remote)
+	})
+}
+
+func testWebRemoteMCPToolRoundTrip(t *testing.T, remote *httptest.Server) {
+	t.Helper()
 	work := t.TempDir()
 	projectAgents := filepath.Join(work, ".agents")
 	if err := os.MkdirAll(projectAgents, 0o755); err != nil {
@@ -575,6 +598,12 @@ func TestWeb_RemoteMCPToolRoundTrip(t *testing.T) {
 
 func newWebRemoteMCPServer(t *testing.T) *httptest.Server {
 	t.Helper()
+	httpServer := httptest.NewServer(webRemoteMCPHandler())
+	t.Cleanup(httpServer.Close)
+	return httpServer
+}
+
+func webRemoteMCPHandler() http.Handler {
 	server := sdkmcp.NewServer(
 		&sdkmcp.Implementation{Name: "web-remote-test", Version: "1.0.0"},
 		nil,
@@ -593,13 +622,10 @@ func newWebRemoteMCPServer(t *testing.T) *httptest.Server {
 			},
 		}, nil, nil
 	})
-	handler := sdkmcp.NewStreamableHTTPHandler(
+	return sdkmcp.NewStreamableHTTPHandler(
 		func(*http.Request) *sdkmcp.Server { return server },
 		&sdkmcp.StreamableHTTPOptions{Stateless: true},
 	)
-	httpServer := httptest.NewServer(handler)
-	t.Cleanup(httpServer.Close)
-	return httpServer
 }
 
 type remoteWebEchoInput struct {

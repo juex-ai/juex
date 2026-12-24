@@ -125,6 +125,18 @@ type remoteDiagnosticRoundTripper struct {
 }
 
 func (t *remoteDiagnosticRoundTripper) RoundTrip(request *http.Request) (*http.Response, error) {
+	// Only the negotiated headers distinguish a sessionless listener from a
+	// session-bound stream or a resumed POST. Report the optional listener as
+	// unsupported so its retry exhaustion cannot close the SDK's shared client.
+	if request.Method == http.MethodGet && request.Header.Get("Accept") == "text/event-stream" &&
+		request.Header.Get("Mcp-Session-Id") == "" && request.Header.Get("Last-Event-ID") == "" {
+		return &http.Response{
+			StatusCode: http.StatusMethodNotAllowed,
+			Body:       http.NoBody,
+			Request:    request,
+		}, nil
+	}
+
 	diagnostic := remoteDiagnosticFromContext(request.Context())
 	if diagnostic != nil {
 		diagnostic.record(0, "")
