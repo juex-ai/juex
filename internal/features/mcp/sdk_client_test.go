@@ -79,6 +79,72 @@ func TestMCPClient_RemoteStaticHeader(t *testing.T) {
 	}
 }
 
+func TestMCPClient_SessionlessToolResponseResumesWithoutStandaloneSSE(t *testing.T) {
+	var calls, resumes atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			id := r.Header.Get("Last-Event-ID")
+			w.Header().Set("Content-Type", "text/event-stream")
+			if id == "" {
+				t.Error("unexpected standalone GET without a session")
+				fmt.Fprint(w, "retry: 1\n\n")
+				return
+			}
+			resumes.Add(1)
+			fmt.Fprintf(w, `data: {"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"resumed"}]}}`+"\n\n", id)
+			return
+		}
+		var request struct {
+			Method string          `json:"method"`
+			ID     json.RawMessage `json:"id"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		switch request.Method {
+		case "server/discover":
+			http.Error(w, "legacy server", http.StatusNotFound)
+		case "initialize":
+			w.Header().Set("Content-Type", "application/json")
+			writeSDKTestResult(t, w, request.ID, map[string]any{
+				"protocolVersion": "2025-11-25",
+				"serverInfo":      map[string]any{"name": "legacy", "version": "1.0.0"},
+				"capabilities":    map[string]any{"tools": map[string]any{}},
+			})
+		case "notifications/initialized":
+			w.WriteHeader(http.StatusAccepted)
+		case "tools/call":
+			calls.Add(1)
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprintf(w, "id: %s\nretry: 1\n\n", request.ID)
+		default:
+			http.Error(w, "unexpected method "+request.Method, http.StatusBadRequest)
+		}
+	}))
+	defer server.Close()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	client, err := ConnectWithOptions(ctx, "legacy", ServerSpec{URL: server.URL}, ConnectOptions{
+		EnableClaudeChannel: true,
+		OnNotification:      func(Notification) {},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	for range 2 {
+		output, err := client.CallTool(ctx, "echo", nil)
+		if err != nil || output != "resumed" {
+			t.Fatalf("CallTool = %q, %v", output, err)
+		}
+	}
+	if calls.Load() != 2 || resumes.Load() != 2 {
+		t.Fatalf("calls = %d, resumes = %d, want 2 of each", calls.Load(), resumes.Load())
+	}
+}
+
 func TestMCPClient_RemoteLegacySessionLifecycleAndNotification(t *testing.T) {
 	const (
 		protocolVersion = "2025-11-25"
