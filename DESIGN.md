@@ -43,6 +43,9 @@ router.
 
 ## Thread Explorer
 
+The heading shows cumulative Token Usage across the selected Agent's active
+and archived Threads, including Main, with the same disclosure as each row.
+
 Active and Archived are separate sections. A row should make identity and
 operability understandable without opening the Thread:
 
@@ -63,6 +66,12 @@ narrow screens, and reduced-motion preferences remain supported.
 Main appears like a normal Thread but cannot be renamed, archived, or deleted.
 An idle Worker can be archived. An archived Worker can be restored or
 permanently deleted after explicit confirmation.
+
+Each section supports Worker selection and select-all, with Main's checkbox
+disabled. Active selection can be archived; archived selection can be deleted
+after a confirmation naming the Threads. Selected descendants finish before
+their ancestors. Partial failures retain the failed
+selection and explain each error, while completed items leave the selection.
 
 List data comes from the Agent index. Rendering the list must not open Thread
 metadata or Generation Journals. Activating, hovering, or focusing the Token
@@ -106,6 +115,9 @@ Assistant prose is ordinary conversation content. Operational work uses
 compact progressive-disclosure rows:
 
 - reasoning collapses after completion;
+- consecutive reasoning and Tool calls form a work disclosure even without
+  initial reasoning; visible content or a Turn boundary completes that group,
+  and visible content remains outside the disclosure;
 - Tool request, streaming output, and terminal outcome join by identity;
 - durable terminal content replaces provisional streaming content;
 - system/policy activity is distinct from Provider dialogue;
@@ -123,7 +135,7 @@ separate signals. Disconnection and reconciliation failures are visible, not
 represented by blank or silently frozen panels.
 
 Module UI uses two fixed insertion points: Thread status and optional file
-roots. Server contributions determine presence. Goal and Notes expose independent
+roots. Server contributions determine presence. Tasks and Notes expose independent
 inline disclosures in the right sidebar; an enabled empty module remains distinct from a disabled one.
 Unknown or failed renderers show a local unavailable state without blocking the
 Thread. Readable module views remain available for archived Threads or stopped Agents.
@@ -164,7 +176,7 @@ Closing or switching roots invalidates outstanding preview requests.
 Recitation shows the latest recorded normal request preparation with its time and
 ordered fragments. It is historical evidence, not a current preview or proof of
 provider delivery. Inspection reads journals without collecting module context.
-Current Goal and Notes can differ from this snapshot. No recorded request, an
+Current Tasks and Notes can differ from this snapshot. No recorded request, an
 empty recorded request, and a read failure are distinct states.
 
 ## Layout And Visual Language

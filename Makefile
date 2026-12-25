@@ -125,7 +125,7 @@ integration-contracts:
 	PATH="$$(scripts/ensure-ripgrep.sh):$$PATH" go test -tags=integration ./tests/e2e/... -skip '^TestLiveConfigs_' -count=1 -v
 
 integration-live:
-	PATH="$$(scripts/ensure-ripgrep.sh):$$PATH" go test -tags=integration ./tests/e2e/... -run '^TestLiveConfigs_' -count=1 -v
+	PATH="$$(scripts/ensure-ripgrep.sh):$$PATH" go test -timeout=60m -tags=integration ./tests/e2e/... -run '^TestLiveConfigs_' -count=1 -v
 
 provider-smoke: build
 	bash tests/eval/provider_model_smoke.sh --juex $(DIST_BIN)

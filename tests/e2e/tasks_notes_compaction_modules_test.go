@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -13,7 +14,7 @@ import (
 	notesmodule "github.com/juex-ai/juex/internal/features/notes"
 	"github.com/juex-ai/juex/tests/testsupport/modulestate"
 
-	goalmodule "github.com/juex-ai/juex/internal/features/goal"
+	tasksmodule "github.com/juex-ai/juex/internal/features/tasks"
 	"github.com/juex-ai/juex/internal/foundation/llm"
 )
 
@@ -30,7 +31,7 @@ func TestNotesLiteralExamplesSurviveCompaction(t *testing.T) {
 	cfg.Compaction.KeepRecentTokens = 1
 	const literal = "    - [x] deploy\n\nExample:\n```markdown\n- [x] deploy\n- [x] pending\n```\n\n    - [x] deploy\n\t- [x] pending"
 	const nestedLiteral = "- Examples\n    - Nested\n      ~~~markdown\n      - [ ] example-only\n      ~~~"
-	provider := &moduleSummaryProvider{summary: "## Goal\nPreserve examples\n## Next Steps\n" + literal + "\n\ndeploy\n- [ ] deploy\n- [x] pending\n- Parent\n    - [ ] completed child\n" + nestedLiteral}
+	provider := &moduleSummaryProvider{summary: "## Tasks\nPreserve examples\n## Next Steps\n" + literal + "\n\ndeploy\n- [ ] deploy\n- [x] pending\n- Parent\n    - [ ] completed child\n" + nestedLiteral}
 	a, err := app.New(app.Options{Config: cfg, Provider: &bareScriptProvider{}, SummaryProvider: provider, DisableMCP: true})
 	if err != nil {
 		t.Fatal(err)
@@ -68,9 +69,9 @@ func TestNotesLiteralExamplesSurviveCompaction(t *testing.T) {
 	}
 }
 
-func TestGoalContractThatCannotFitSummaryDoesNotCommitOrTruncate(t *testing.T) {
+func TestLargeTasksSurviveCompactionInRecitation(t *testing.T) {
 	isolateModuleConfig(t)
-	cfg := config.Config{ModuleInventory: modulecatalog.Inventory(), Preset: config.PresetMinimal, WorkDir: t.TempDir(), AgentStateDir: t.TempDir(), ContextWindow: 32000, Modules: config.ModulePolicy{goalmodule.ModuleID: {Enabled: true}}}
+	cfg := config.Config{ModuleInventory: modulecatalog.Inventory(), Preset: config.PresetMinimal, WorkDir: t.TempDir(), AgentStateDir: t.TempDir(), ContextWindow: 32000, Modules: config.ModulePolicy{tasksmodule.ModuleID: {Enabled: true}}}
 	cfg.Compaction = config.DefaultCompactionConfig()
 	cfg.Compaction.KeepRecentTokens = 1
 	a, err := app.New(app.Options{Config: cfg, Provider: &bareScriptProvider{}, SummaryProvider: &moduleSummaryProvider{}, DisableMCP: true})
@@ -84,7 +85,7 @@ func TestGoalContractThatCannotFitSummaryDoesNotCommitOrTruncate(t *testing.T) {
 	})
 	goals, _ := modulestate.Stores(a.Engine.ThreadRuntimeSnapshot().Modules)
 	acceptance := strings.Repeat("preserve exact acceptance line\n", 600)
-	if _, err := goals.Create("Long contract", acceptance); err != nil {
+	if _, err := goals.Create(tasksmodule.Create{Title: "Tracked work", Description: "Long contract", Acceptance: acceptance}); err != nil {
 		t.Fatal(err)
 	}
 	before, err := os.ReadFile(goals.Path)
@@ -99,12 +100,12 @@ func TestGoalContractThatCannotFitSummaryDoesNotCommitOrTruncate(t *testing.T) {
 	}
 	generation := a.Thread.CurrentGenerationJournalPath()
 	result, err := a.CompactWithInstructions(t.Context(), "manual", false, "")
-	if err == nil || !strings.Contains(err.Error(), "protected compaction summary exceeds budget") || result.MessageID != "" || a.Thread.CurrentGenerationJournalPath() != generation {
-		t.Fatalf("unfit contract committed or wrong error: %+v, %v", result, err)
+	if err != nil || result.MessageID == "" || a.Thread.CurrentGenerationJournalPath() == generation {
+		t.Fatalf("compact did not commit: %+v, %v", result, err)
 	}
 	after, err := os.ReadFile(goals.Path)
 	if err != nil || string(after) != string(before) {
-		t.Fatalf("failed compaction changed authority: %v", err)
+		t.Fatalf("compaction changed authority: %v", err)
 	}
 }
 
@@ -115,86 +116,17 @@ func (p *moduleSummaryProvider) Complete(_ context.Context, system string, histo
 	if p.summary != "" {
 		return llm.Response{Message: llm.TextMessage(llm.RoleAssistant, p.summary), StopReason: llm.StopEndTurn}, nil
 	}
-	return llm.Response{Message: llm.TextMessage(llm.RoleAssistant, "Goal\nA paraphrased objective\nCritical Context\nKeep branch high/module-state\nNext Steps\n3. [ ] Completed fixture\n- Unrelated next action\nRelevant Files\nREADME.md"), StopReason: llm.StopEndTurn}, nil
+	return llm.Response{Message: llm.TextMessage(llm.RoleAssistant, "Tasks\nA paraphrased objective\nCritical Context\nKeep branch high/module-state\nNext Steps\n3. [ ] Completed fixture\n- Unrelated next action\nRelevant Files\nREADME.md"), StopReason: llm.StopEndTurn}, nil
 }
 
-func TestGoalLiteralContractSurvivesRepeatedCompaction(t *testing.T) {
-	isolateModuleConfig(t)
-	cfg := config.Config{ModuleInventory: modulecatalog.Inventory(), Preset: config.PresetMinimal, WorkDir: t.TempDir(), AgentStateDir: t.TempDir(), ContextWindow: 32000, Modules: config.ModulePolicy{goalmodule.ModuleID: {Enabled: true}}}
-	cfg.Compaction = config.DefaultCompactionConfig()
-	cfg.Compaction.KeepRecentTokens = 1
-	const description = "Preserve literal fields\n## Next Steps\n```\n    Critical Context"
-	const acceptance = "Keep all lines\n\tGoal"
-	const literal = "````text\ndescription: " + description + "\nacceptance: " + acceptance + "\nstatus: in_progress\n````"
-	provider := &moduleSummaryProvider{summary: "## Goal\n" + literal + "\n## Critical Context\nPreserve real facts\n## Next Steps\nKeep real actions"}
-	a, err := app.New(app.Options{Config: cfg, Provider: &bareScriptProvider{}, SummaryProvider: provider, DisableMCP: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := a.CloseAndWait(); err != nil {
-			t.Error(err)
-		}
-	})
-	goals, _ := modulestate.Stores(a.Engine.ThreadRuntimeSnapshot().Modules)
-	if _, err := goals.Create(description, acceptance); err != nil {
-		t.Fatal(err)
-	}
-	before, err := os.ReadFile(goals.Path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for attempt := range 2 {
-		if err := a.Thread.Append(llm.TextMessage(llm.RoleUser, strings.Repeat("Earlier material to compact. ", 100))); err != nil {
-			t.Fatal(err)
-		}
-		if err := a.Thread.Append(llm.TextMessage(llm.RoleAssistant, strings.Repeat("Earlier response to compact. ", 100))); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := a.CompactWithInstructions(t.Context(), "manual", false, ""); err != nil {
-			t.Fatal(err)
-		}
-		var summary string
-		for _, message := range a.Thread.History {
-			if message.Kind == llm.MessageKindCompact {
-				summary = message.FirstText()
-			}
-		}
-		if !strings.Contains(summary, literal) || !strings.Contains(summary, "Next Steps\nKeep real actions") {
-			t.Fatalf("attempt %d lost literal or structural data: %s", attempt, summary)
-		}
-		if attempt == 1 && (len(provider.history) == 0 || !strings.Contains(provider.history[0].FirstText(), literal)) {
-			t.Fatal("second compaction did not receive the previous protected contract")
-		}
-	}
-	after, err := os.ReadFile(goals.Path)
-	if err != nil || string(after) != string(before) {
-		t.Fatalf("compaction changed authoritative Goal state: %v", err)
-	}
-	generation := a.Thread.CurrentGenerationJournalPath()
-	provider.summary = "Goal\n````text\n" + description
-	if err := a.Thread.Append(llm.TextMessage(llm.RoleUser, "Additional work.")); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.Thread.Append(llm.TextMessage(llm.RoleAssistant, "Additional result.")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := a.CompactWithInstructions(t.Context(), "manual", false, ""); err == nil || !strings.Contains(err.Error(), "unterminated literal block") {
-		t.Fatalf("unterminated contract was accepted: %v", err)
-	}
-	if a.Thread.CurrentGenerationJournalPath() != generation {
-		t.Fatal("invalid summary committed a Generation")
-	}
-}
-
-func TestEmptyGoalNotesStateKeepsOrdinarySummaryText(t *testing.T) {
+func TestEmptyTasksNotesStateKeepsOrdinarySummaryText(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
 		t.Run(fmt.Sprintf("enabled=%v", enabled), func(t *testing.T) {
 			isolateModuleConfig(t)
-			cfg := config.Config{ModuleInventory: modulecatalog.Inventory(), Preset: config.PresetMinimal, WorkDir: t.TempDir(), AgentStateDir: t.TempDir(), ContextWindow: 32000, Modules: config.ModulePolicy{goalmodule.ModuleID: {Enabled: enabled}, notesmodule.ModuleID: {Enabled: enabled}}}
+			cfg := config.Config{ModuleInventory: modulecatalog.Inventory(), Preset: config.PresetMinimal, WorkDir: t.TempDir(), AgentStateDir: t.TempDir(), ContextWindow: 32000, Modules: config.ModulePolicy{tasksmodule.ModuleID: {Enabled: enabled}, notesmodule.ModuleID: {Enabled: enabled}}}
 			cfg.Compaction = config.DefaultCompactionConfig()
 			cfg.Compaction.KeepRecentTokens = 1
-			const summary = "Goal\nContinue the conversation\nNext Steps\nKeep this copied fragment:\n```text\npartial example"
+			const summary = "Tasks\nContinue the conversation\nNext Steps\nKeep this copied fragment:\n```text\npartial example"
 			a, err := app.New(app.Options{Config: cfg, Provider: &bareScriptProvider{}, SummaryProvider: &moduleSummaryProvider{summary: summary}, DisableMCP: true})
 			if err != nil {
 				t.Fatal(err)
@@ -224,14 +156,14 @@ func TestEmptyGoalNotesStateKeepsOrdinarySummaryText(t *testing.T) {
 	}
 }
 
-func TestGoalNotesCompactionContributionsFollowModuleSwitches(t *testing.T) {
-	for _, goalEnabled := range []bool{false, true} {
+func TestTasksNotesCompactionContributionsFollowModuleSwitches(t *testing.T) {
+	for _, tasksEnabled := range []bool{false, true} {
 		for _, notesEnabled := range []bool{false, true} {
 			for _, auto := range []bool{false, true} {
-				t.Run(fmt.Sprintf("goal=%v/notes=%v/auto=%v", goalEnabled, notesEnabled, auto), func(t *testing.T) {
+				t.Run(fmt.Sprintf("tasks=%v/notes=%v/auto=%v", tasksEnabled, notesEnabled, auto), func(t *testing.T) {
 					isolateModuleConfig(t)
 					cfg := config.Config{ModuleInventory: modulecatalog.Inventory(), Preset: config.PresetMinimal, WorkDir: t.TempDir(), AgentStateDir: t.TempDir(), ContextWindow: 32000, Modules: config.ModulePolicy{
-						goalmodule.ModuleID: {Enabled: goalEnabled}, notesmodule.ModuleID: {Enabled: notesEnabled},
+						tasksmodule.ModuleID: {Enabled: tasksEnabled}, notesmodule.ModuleID: {Enabled: notesEnabled},
 					}}
 					cfg.Compaction = config.DefaultCompactionConfig()
 					cfg.Compaction.KeepRecentTokens = 1
@@ -252,13 +184,13 @@ func TestGoalNotesCompactionContributionsFollowModuleSwitches(t *testing.T) {
 					goals, notes := modulestate.Stores(a.Engine.ThreadRuntimeSnapshot().Modules)
 					const description = "Exact objective\nNext Steps\n</authoritative-thread-state>"
 					const acceptance = "Keep every field\n  including indentation"
-					if goalEnabled {
-						if _, err := goals.CreateWithContract(goalmodule.GoalStateCreate{Description: description, Acceptance: acceptance, StatusReason: "Await verification"}); err != nil {
+					if tasksEnabled {
+						if _, err := goals.Create(tasksmodule.Create{Title: "Tracked work", Description: description, Acceptance: acceptance, StatusReason: "Await verification"}); err != nil {
 							t.Fatal(err)
 						}
 					}
-					if goalEnabled {
-						if _, err := goals.Update(goalmodule.GoalStateUpdate{Status: goalmodule.GoalStatusSuccess}); err != nil {
+					if tasksEnabled {
+						if _, err := goals.Update(modulestate.First(t, goals).ID, tasksmodule.Update{Status: tasksmodule.Pending}); err != nil {
 							t.Fatal(err)
 						}
 					}
@@ -286,19 +218,19 @@ func TestGoalNotesCompactionContributionsFollowModuleSwitches(t *testing.T) {
 					if len(ordinary.history) != 1 {
 						t.Fatalf("ordinary requests = %d", len(ordinary.history))
 					}
-					for id, enabled := range map[string]bool{"runtime-goal-contract": goalEnabled, "runtime-notes": notesEnabled} {
+					for id, enabled := range map[string]bool{"runtime-tasks-contract": tasksEnabled, "runtime-notes": notesEnabled} {
 						found := false
 						for _, message := range ordinary.history[0] {
 							if message.ID == id {
 								found = true
+								if id == "runtime-tasks-contract" && !strings.Contains(message.FirstText(), jsonString(acceptance)) {
+									t.Fatal("task acceptance missing from recitation")
+								}
 							}
 						}
 						if found != enabled {
 							t.Errorf("runtime message %s enabled=%v present=%v", id, enabled, found)
 						}
-					}
-					if strings.Contains(provider.system, "provided contract") != goalEnabled {
-						t.Errorf("Goal guidance does not follow switch: %s", provider.system)
 					}
 					if strings.Contains(provider.system, "unfinished Notes") != notesEnabled {
 						t.Errorf("Notes guidance does not follow switch: %s", provider.system)
@@ -309,10 +241,10 @@ func TestGoalNotesCompactionContributionsFollowModuleSwitches(t *testing.T) {
 							summary = message.FirstText()
 						}
 					}
-					if goalEnabled {
-						for _, value := range []string{"description: " + description, "acceptance: " + acceptance, "status: success", "status_reason: Await verification"} {
-							if !strings.Contains(summary, value) {
-								t.Errorf("protected Goal field missing %q: %s", value, summary)
+					if tasksEnabled {
+						for _, value := range []string{`"description":` + jsonString(description), `"acceptance":` + jsonString(acceptance), `"status":"pending"`, `"status_reason":"Await verification"`} {
+							if strings.Contains(summary, value) {
+								t.Errorf("recited Tasks field duplicated %q: %s", value, summary)
 							}
 						}
 					}
@@ -328,9 +260,9 @@ func TestGoalNotesCompactionContributionsFollowModuleSwitches(t *testing.T) {
 	}
 }
 
-func TestGoalNotesAutoCompactionRejectsOversizedPreparedInput(t *testing.T) {
+func TestTasksNotesAutoCompactionRejectsOversizedPreparedInput(t *testing.T) {
 	isolateModuleConfig(t)
-	cfg := config.Config{ModuleInventory: modulecatalog.Inventory(), Preset: config.PresetMinimal, WorkDir: t.TempDir(), AgentStateDir: t.TempDir(), ContextWindow: 32000, Modules: config.ModulePolicy{goalmodule.ModuleID: {Enabled: true}, notesmodule.ModuleID: {Enabled: true}}}
+	cfg := config.Config{ModuleInventory: modulecatalog.Inventory(), Preset: config.PresetMinimal, WorkDir: t.TempDir(), AgentStateDir: t.TempDir(), ContextWindow: 32000, Modules: config.ModulePolicy{tasksmodule.ModuleID: {Enabled: true}, notesmodule.ModuleID: {Enabled: true}}}
 	cfg.Compaction = config.DefaultCompactionConfig()
 	cfg.Compaction.KeepRecentTokens = 1
 	cfg.Compaction.ReserveTokens = 22000
@@ -346,16 +278,19 @@ func TestGoalNotesAutoCompactionRejectsOversizedPreparedInput(t *testing.T) {
 		}
 	})
 	goals, notes := modulestate.Stores(a.Engine.ThreadRuntimeSnapshot().Modules)
-	if _, err := goals.Create("Protect this contract", "Keep exact state"); err != nil {
+	if _, err := goals.Create(tasksmodule.Create{Title: "Tracked work", Description: "Protect this contract", Acceptance: "Keep exact state"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := goals.Update(goalmodule.GoalStateUpdate{Status: goalmodule.GoalStatusSuccess}); err != nil {
+	if _, err := goals.Update(modulestate.First(t, goals).ID, tasksmodule.Update{Status: tasksmodule.Pending}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := goals.Create(tasksmodule.Create{Title: "Completed", Description: "Prunable work", Acceptance: strings.Repeat("done ", 4000), Status: tasksmodule.Done}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := notes.Update("- [ ] Pending fixture"); err != nil {
 		t.Fatal(err)
 	}
-	beforeGoal, err := os.ReadFile(goals.Path)
+	beforeTasks, err := os.ReadFile(goals.Path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -378,13 +313,88 @@ func TestGoalNotesAutoCompactionRejectsOversizedPreparedInput(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "compacted context exceeds budget") {
 		t.Fatalf("oversized input did not fail precommit check: %v", err)
 	}
-	if a.Thread.CurrentGenerationJournalPath() != generation || len(provider.history) != 0 || len(summary.history) == 0 {
+	if a.Thread.CurrentGenerationJournalPath() != generation || len(provider.history) != 0 || len(summary.history) != 0 {
 		t.Fatal("oversized input committed or reached the ordinary provider")
 	}
-	for path, before := range map[string][]byte{goals.Path: beforeGoal, notes.Path: beforeNotes} {
+	for path, before := range map[string][]byte{goals.Path: beforeTasks, notes.Path: beforeNotes} {
 		after, err := os.ReadFile(path)
 		if err != nil || string(after) != string(before) {
 			t.Fatalf("failed compaction changed %s: %v", path, err)
 		}
+	}
+}
+
+func jsonString(value string) string { data, _ := json.Marshal(value); return string(data) }
+
+func TestTasksCompactionBudgetsOnlyRetainedState(t *testing.T) {
+	for _, mode := range []string{"manual", "auto", "done-only"} {
+		t.Run(mode, func(t *testing.T) {
+			isolateModuleConfig(t)
+			cfg := config.Config{ModuleInventory: modulecatalog.Inventory(), Preset: config.PresetMinimal, WorkDir: t.TempDir(), AgentStateDir: t.TempDir(), ContextWindow: 32000, Modules: config.ModulePolicy{tasksmodule.ModuleID: {Enabled: true}}}
+			cfg.Compaction = config.DefaultCompactionConfig()
+			cfg.Compaction.KeepRecentTokens = 1
+			cfg.Compaction.ReserveTokens = 27000
+			provider := &bareScriptProvider{steps: []llm.Response{{Message: llm.TextMessage(llm.RoleAssistant, "continued"), StopReason: llm.StopEndTurn}}}
+			a, err := app.New(app.Options{Config: cfg, Provider: provider, SummaryProvider: &moduleSummaryProvider{}, DisableMCP: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = a.CloseAndWait() })
+			tasks, _ := modulestate.Stores(a.Engine.ThreadRuntimeSnapshot().Modules)
+			done, err := tasks.Create(tasksmodule.Create{Title: "Completed contract", Description: "Old completed work", Acceptance: strings.Repeat("completed evidence ", 1400)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tasks.Update(done.ID, tasksmodule.Update{Status: tasksmodule.Done}); err != nil {
+				t.Fatal(err)
+			}
+			if mode != "done-only" {
+				pending, err := tasks.Create(tasksmodule.Create{Title: "Retained contract", Description: "Waiting for input", Acceptance: "must remain exact"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := tasks.Update(pending.ID, tasksmodule.Update{Status: tasksmodule.Pending}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := a.Thread.Append(llm.TextMessage(llm.RoleUser, "Previous request")); err != nil {
+				t.Fatal(err)
+			}
+			if err := a.Thread.Append(llm.TextMessage(llm.RoleAssistant, "Previous response")); err != nil {
+				t.Fatal(err)
+			}
+			generation := a.Thread.CurrentGenerationJournalPath()
+			if mode == "auto" {
+				_, err = a.Run(t.Context(), "Continue with the retained work")
+			} else {
+				_, err = a.CompactWithInstructions(t.Context(), "manual", false, "")
+			}
+			if err != nil {
+				t.Fatalf("prunable tasks blocked compaction: %v", err)
+			}
+			if a.Thread.CurrentGenerationJournalPath() == generation {
+				t.Fatal("compaction did not commit")
+			}
+			state, err := tasks.Snapshot()
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := 1
+			if mode == "done-only" {
+				want = 0
+			}
+			if len(state.Tasks) != want || (want == 1 && state.Tasks[0].Acceptance != "must remain exact") {
+				t.Fatalf("retained tasks: %+v", state)
+			}
+			active, err := a.Engine.ActiveContextWithError(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, message := range active.Messages {
+				if strings.Contains(message.FirstText(), "completed evidence") {
+					t.Fatal("pruned task remained in context")
+				}
+			}
+		})
 	}
 }

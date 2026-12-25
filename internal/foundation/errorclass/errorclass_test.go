@@ -109,6 +109,8 @@ func TestClassifyPermissionAndAuth(t *testing.T) {
 		want Kind
 	}{
 		{name: "permission text", raw: "open /root/secret: permission denied", want: KindPermission},
+		{name: "overloaded upstream behind auth pool", raw: `openai responses stream: POST "http://proxy/v1/responses": 503 Service Unavailable {"message":"auth_unavailable: no auth available (last upstream error: server_is_overloaded)"}`, want: KindRetryable},
+		{name: "unavailable credentials", raw: "status 401: auth_unavailable", want: KindAuth},
 		{name: "auth text", raw: "provider unauthorized", want: KindAuth},
 		{name: "status 401", raw: "codex websocket connect: status 401: handshake failed", want: KindAuth},
 		{name: "status code 403", raw: "provider request failed: status code 403", want: KindPermission},

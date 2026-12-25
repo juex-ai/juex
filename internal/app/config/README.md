@@ -93,3 +93,16 @@ other placeholders such as `${HOME}` remain literal and do not read environment
 variables. Unknown or unclosed JueX placeholders fail configuration validation.
 A referenced identity missing from a request fails before network I/O, naming
 the provider/model, header and variable without printing the header value.
+
+## Summary Output Limits
+
+For `openai/chat`, provider/model `compat.max_tokens_field` selects
+`max_completion_tokens` (default) or `max_tokens` (for endpoints such as Ollama).
+The adapter sends only the selected field when output limits are enabled.
+Other protocols retain their own output-limit parameters.
+
+A model's output cap counts provider tokens, while compaction also checks a
+local estimate after restoring authoritative module sections. The summary target
+reserves room in the complete next context, including tools and retained state.
+An oversized or truncated summary gets a bounded retry with a shorter target;
+state that cannot fit is reported without truncation or a Generation commit.

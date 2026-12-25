@@ -131,9 +131,10 @@ export async function getThread(
   return result;
 }
 
-export async function archiveThread(id: string): Promise<void> {
+export async function archiveThread(id: string, agentID?: string): Promise<void> {
+  const path = `/api/threads/${encodeURIComponent(id)}/archive`;
   await jsonOrThrow(
-    await fetch(agentAPIPath(`/api/threads/${encodeURIComponent(id)}/archive`), {
+    await fetch(agentID ? agentPagePath(agentID, path) : agentAPIPath(path), {
       method: "POST",
     }),
   );
@@ -148,9 +149,10 @@ export async function unarchiveThread(id: string): Promise<ThreadInfo> {
   return normalizeThreadInfo(raw);
 }
 
-export async function deleteThread(id: string): Promise<DeleteThreadResponse> {
+export async function deleteThread(id: string, agentID?: string): Promise<DeleteThreadResponse> {
+  const path = `/api/threads/${encodeURIComponent(id)}`;
   return jsonOrThrow(
-    await fetch(agentAPIPath(`/api/threads/${encodeURIComponent(id)}`), {
+    await fetch(agentID ? agentPagePath(agentID, path) : agentAPIPath(path), {
       method: "DELETE",
     }),
   );
@@ -223,6 +225,7 @@ interface RawThreadTimelineItem {
   type: "message" | "activity";
   seq: number;
   at: string;
+  turn_id?: string;
   message?: Message;
   activity?: RawThreadActivity;
 }
@@ -267,7 +270,7 @@ function normalizeThreadShow(raw: RawThreadShowResponse): ThreadShowResponse {
 
 function timelineMessage(item: RawThreadTimelineItem): Message[] {
   if (item.type === "message" && item.message) {
-    return [{ ...item.message, created_at: item.message.created_at ?? item.at }];
+    return [{ ...item.message, turn_id: item.turn_id, created_at: item.message.created_at ?? item.at }];
   }
   const activity = item.activity;
   if (!activity) return [];

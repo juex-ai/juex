@@ -29,11 +29,10 @@ func isCompactionSummaryJournalError(err error) bool {
 }
 
 type compactionSummaryGeneration struct {
-	Response  llm.Response
-	Provider  llm.Provider
-	Summary   string
-	MaxTokens int
-	Epoch     provenance.RequestEpoch
+	Response llm.Response
+	Provider llm.Provider
+	Summary  string
+	Epoch    provenance.RequestEpoch
 }
 
 func (e *Engine) generateCompactionSummaryLocked(
@@ -75,9 +74,10 @@ func (e *Engine) generateCompactionSummaryLocked(
 	ticket := selection.Ticket
 	provider := candidate.Provider
 	var failures []modelAttemptFailure
-	useRetryBudget := false
+	retried := false
 	candidatePolicy, contextWindow := e.compactionSummaryPolicyForCandidateLocked(candidate, defaultContextWindow)
-	candidatePolicy.SummaryMaxTokens = e.compactionSummaryInitialMaxOutputTokens(baseSystem, previous, input, state, candidatePolicy, instructions)
+	candidatePolicy.SummaryMaxTokens = min(candidatePolicy.SummaryMaxTokens, policy.SummaryMaxTokens)
+	candidatePolicy.SummaryMaxTokens = e.compactionSummaryMaxOutputTokens(baseSystem, previous, input, state, candidatePolicy, instructions)
 	maxOutputTokens := candidatePolicy.SummaryMaxTokens
 	summarySystem, summaryHistory, err := buildProvenanceBoundedCompactionSummaryRequest(baseSystem, previous, input, state, candidatePolicy, instructions)
 	attempt := 1
@@ -94,13 +94,21 @@ func (e *Engine) generateCompactionSummaryLocked(
 		return compactionSummaryGeneration{Response: resp, Provider: provider, Epoch: epoch}, err
 	}
 	if err == nil {
-		if summary, ok := completeCompactionSummaryText(resp); ok {
+		summary, accepted, validationErr := validateCompactionSummary(ctx, resp, state, maxOutputTokens)
+		var budgetErr *compactionSummaryBudgetError
+		if validationErr != nil && !errors.As(validationErr, &budgetErr) {
+			health.Complete(ticket, modelhealth.ModelHealthNeutral, "")
+			return compactionSummaryGeneration{}, validationErr
+		}
+		err = validationErr
+		if accepted {
 			health.Complete(ticket, modelhealth.ModelHealthSuccess, "")
-			return compactionSummaryGeneration{Response: resp, Provider: provider, Summary: summary, Epoch: epoch, MaxTokens: maxOutputTokens}, nil
+			return compactionSummaryGeneration{Response: resp, Provider: provider, Summary: summary, Epoch: epoch}, nil
 		}
 
-		retryReason := compactionSummaryRetryReason(resp)
-		retryMaxOutputTokens := e.compactionSummaryRetryMaxOutputTokens(baseSystem, previous, input, state, candidatePolicy, instructions)
+		retryReason := compactionSummaryRetryReason(resp, err)
+		instructions = compactionSummaryRetryInstructions(instructions, resp, err, maxOutputTokens)
+		retryMaxOutputTokens := e.compactionSummaryMaxOutputTokens(baseSystem, previous, input, state, candidatePolicy, instructions)
 		if emitErr := e.emit(events.Event{Type: "context.compact.summary_retry", TurnID: turnID, Payload: ContextCompactSummaryRetryPayload{
 			Attempt:                 2,
 			Reason:                  retryReason,
@@ -116,7 +124,7 @@ func (e *Engine) generateCompactionSummaryLocked(
 		}
 		retryPolicy := candidatePolicy
 		retryPolicy.SummaryMaxTokens = retryMaxOutputTokens
-		useRetryBudget = true
+		retried = true
 		summarySystem, summaryHistory, err = buildProvenanceBoundedCompactionSummaryRequest(baseSystem, previous, input, state, retryPolicy, instructions)
 		maxOutputTokens = retryMaxOutputTokens
 		attempt++
@@ -131,9 +139,16 @@ func (e *Engine) generateCompactionSummaryLocked(
 			return compactionSummaryGeneration{Response: resp, Provider: provider, Epoch: epoch}, err
 		}
 		if err == nil {
-			if summary, ok := completeCompactionSummaryText(resp); ok {
+			summary, accepted, validationErr := validateCompactionSummary(ctx, resp, state, maxOutputTokens)
+			var budgetErr *compactionSummaryBudgetError
+			if validationErr != nil && !errors.As(validationErr, &budgetErr) {
+				health.Complete(ticket, modelhealth.ModelHealthNeutral, "")
+				return compactionSummaryGeneration{}, validationErr
+			}
+			err = validationErr
+			if accepted {
 				health.Complete(ticket, modelhealth.ModelHealthSuccess, "")
-				return compactionSummaryGeneration{Response: resp, Provider: provider, Summary: summary, Epoch: epoch, MaxTokens: maxOutputTokens}, nil
+				return compactionSummaryGeneration{Response: resp, Provider: provider, Summary: summary, Epoch: epoch}, nil
 			}
 		}
 	}
@@ -178,10 +193,8 @@ func (e *Engine) generateCompactionSummaryLocked(
 		nextCandidate := candidates[selection.Index]
 		attempted[fallbackRef] = struct{}{}
 		candidatePolicy, contextWindow = e.compactionSummaryPolicyForCandidateLocked(nextCandidate, defaultContextWindow)
-		candidatePolicy.SummaryMaxTokens = e.compactionSummaryInitialMaxOutputTokens(baseSystem, previous, input, state, candidatePolicy, instructions)
-		if useRetryBudget {
-			candidatePolicy.SummaryMaxTokens = e.compactionSummaryRetryMaxOutputTokens(baseSystem, previous, input, state, candidatePolicy, instructions)
-		}
+		candidatePolicy.SummaryMaxTokens = min(candidatePolicy.SummaryMaxTokens, policy.SummaryMaxTokens)
+		candidatePolicy.SummaryMaxTokens = e.compactionSummaryMaxOutputTokens(baseSystem, previous, input, state, candidatePolicy, instructions)
 		maxOutputTokens = candidatePolicy.SummaryMaxTokens
 		summarySystem, summaryHistory, err = buildProvenanceBoundedCompactionSummaryRequest(baseSystem, previous, input, state, candidatePolicy, instructions)
 		candidate = nextCandidate
@@ -201,13 +214,21 @@ func (e *Engine) generateCompactionSummaryLocked(
 			return compactionSummaryGeneration{Response: resp, Provider: provider, Epoch: epoch}, err
 		}
 		if err == nil {
-			if summary, ok := completeCompactionSummaryText(resp); ok {
-				health.Complete(ticket, modelhealth.ModelHealthSuccess, "")
-				return compactionSummaryGeneration{Response: resp, Provider: provider, Summary: summary, Epoch: epoch, MaxTokens: maxOutputTokens}, nil
+			summary, accepted, validationErr := validateCompactionSummary(ctx, resp, state, maxOutputTokens)
+			var budgetErr *compactionSummaryBudgetError
+			if validationErr != nil && !errors.As(validationErr, &budgetErr) {
+				health.Complete(ticket, modelhealth.ModelHealthNeutral, "")
+				return compactionSummaryGeneration{}, validationErr
 			}
-			if !useRetryBudget {
-				retryReason := compactionSummaryRetryReason(resp)
-				retryMaxOutputTokens := e.compactionSummaryRetryMaxOutputTokens(baseSystem, previous, input, state, candidatePolicy, instructions)
+			err = validationErr
+			if accepted {
+				health.Complete(ticket, modelhealth.ModelHealthSuccess, "")
+				return compactionSummaryGeneration{Response: resp, Provider: provider, Summary: summary, Epoch: epoch}, nil
+			}
+			if !retried {
+				retryReason := compactionSummaryRetryReason(resp, err)
+				instructions = compactionSummaryRetryInstructions(instructions, resp, err, maxOutputTokens)
+				retryMaxOutputTokens := e.compactionSummaryMaxOutputTokens(baseSystem, previous, input, state, candidatePolicy, instructions)
 				if emitErr := e.emit(events.Event{Type: "context.compact.summary_retry", TurnID: turnID, Payload: ContextCompactSummaryRetryPayload{
 					Attempt:                 2,
 					Reason:                  retryReason,
@@ -223,7 +244,7 @@ func (e *Engine) generateCompactionSummaryLocked(
 				}
 				retryPolicy := candidatePolicy
 				retryPolicy.SummaryMaxTokens = retryMaxOutputTokens
-				useRetryBudget = true
+				retried = true
 				summarySystem, summaryHistory, err = buildProvenanceBoundedCompactionSummaryRequest(baseSystem, previous, input, state, retryPolicy, instructions)
 				maxOutputTokens = retryMaxOutputTokens
 				attempt++
@@ -238,9 +259,16 @@ func (e *Engine) generateCompactionSummaryLocked(
 					return compactionSummaryGeneration{Response: resp, Provider: provider, Epoch: epoch}, err
 				}
 				if err == nil {
-					if summary, ok := completeCompactionSummaryText(resp); ok {
+					summary, accepted, validationErr := validateCompactionSummary(ctx, resp, state, maxOutputTokens)
+					var budgetErr *compactionSummaryBudgetError
+					if validationErr != nil && !errors.As(validationErr, &budgetErr) {
+						health.Complete(ticket, modelhealth.ModelHealthNeutral, "")
+						return compactionSummaryGeneration{}, validationErr
+					}
+					err = validationErr
+					if accepted {
 						health.Complete(ticket, modelhealth.ModelHealthSuccess, "")
-						return compactionSummaryGeneration{Response: resp, Provider: provider, Summary: summary, Epoch: epoch, MaxTokens: maxOutputTokens}, nil
+						return compactionSummaryGeneration{Response: resp, Provider: provider, Summary: summary, Epoch: epoch}, nil
 					}
 				}
 			}
@@ -430,7 +458,7 @@ func completeCompactionSummaryText(resp llm.Response) (string, bool) {
 }
 
 var compactionSummaryHeadings = []string{
-	"Goal",
+	"Tasks",
 	"Critical Context",
 	"Constraints & Preferences",
 	"Progress",
@@ -479,7 +507,11 @@ func canonicalSummaryHeading(line string, headings []string) (string, bool) {
 	return "", false
 }
 
-func compactionSummaryRetryReason(resp llm.Response) string {
+func compactionSummaryRetryReason(resp llm.Response, err error) string {
+	var budgetErr *compactionSummaryBudgetError
+	if errors.As(err, &budgetErr) {
+		return "summary_budget"
+	}
 	if compactionSummaryText(resp) != "" && resp.StopReason == llm.StopMaxTokens {
 		return "max_tokens"
 	}
@@ -513,28 +545,6 @@ func compactionSummaryFailure(resp llm.Response, err error) string {
 	return fmt.Sprintf("empty summary (stop_reason=%s, reasoning_only=%t)", resp.StopReason, compactionResponseReasoningOnly(resp.Message))
 }
 
-func (e *Engine) compactionSummaryRetryMaxOutputTokens(
-	baseSystem string,
-	previous llm.Message,
-	input []llm.Message,
-	state compactionSummaryState,
-	policy compactionPolicy,
-	instructions string,
-) int {
-	return e.compactionSummaryMaxOutputTokens(baseSystem, previous, input, state, policy, instructions, policy.SummaryMaxTokens)
-}
-
-func (e *Engine) compactionSummaryInitialMaxOutputTokens(
-	baseSystem string,
-	previous llm.Message,
-	input []llm.Message,
-	state compactionSummaryState,
-	policy compactionPolicy,
-	instructions string,
-) int {
-	return e.compactionSummaryMaxOutputTokens(baseSystem, previous, input, state, policy, instructions, policy.SummaryMaxTokens)
-}
-
 func (e *Engine) compactionSummaryMaxOutputTokens(
 	baseSystem string,
 	previous llm.Message,
@@ -542,8 +552,8 @@ func (e *Engine) compactionSummaryMaxOutputTokens(
 	state compactionSummaryState,
 	policy compactionPolicy,
 	instructions string,
-	desired int,
 ) int {
+	desired := policy.SummaryMaxTokens
 	if desired <= 0 {
 		return desired
 	}
@@ -567,4 +577,18 @@ func (e *Engine) compactionSummaryMaxOutputTokens(
 		return maxOutputTokens
 	}
 	return desired
+}
+
+func validateCompactionSummary(ctx context.Context, resp llm.Response, state compactionSummaryState, maxTokens int) (string, bool, error) {
+	summary, complete := completeCompactionSummaryText(resp)
+	if !complete {
+		return summary, false, nil
+	}
+	summary, err := reconcileCompactionSummary(ctx, summary, state, maxTokens)
+	return summary, err == nil, err
+}
+
+func compactionSummaryRetryInstructions(instructions string, resp llm.Response, err error, maxTokens int) string {
+	feedback := compactionSummaryFailure(resp, err)
+	return mergeCompactInstructions(instructions, fmt.Sprintf("The previous summary was rejected: %s. Produce a shorter complete summary, aiming for at most %d tokens including all required sections. Keep authoritative module data exact; compress the surrounding prose. Do not discuss this retry.", feedback, max(1, maxTokens/2)))
 }

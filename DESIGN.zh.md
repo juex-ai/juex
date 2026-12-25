@@ -37,6 +37,9 @@ Agent 进程健康独立展示。Explorer 与 Runtime 显示页面上下文，�
 
 ## Thread Explorer
 
+标题旁展示当前 Agent 的所有 Active 和 Archived Threads（包含 Main）的累计
+Token Usage，使用与单行相同的详情弹层。
+
 Active 与 Archived 分开展示。每一行无需打开 Thread 就应说明身份和可操作性：
 
 - id 与 alias；
@@ -53,6 +56,11 @@ Active 与 Archived 分开展示。每一行无需打开 Thread 就应说明身�
 
 Main 的视觉表现与普通 Thread 一致，但不能 rename、archive 或 delete。Idle
 Worker 可以 archive；Archived Worker 可以 restore，或在明确确认后永久删除。
+
+每个区域支持选择 Worker 和全选，Main 的复选框禁用。Active 选中项可批量
+归档；Archived 选中项可在列明 Thread 的确认后批量删除。选中的后代先于
+祖先完成操作。部分失败时保留
+失败项的选择并逐项说明错误，已完成项移出选择。
 
 列表数据来自 Agent index，渲染列表不能打开 Thread metadata 或 Generation
 Journal。激活、hover 或 focus Token Usage label 时，显示总 input、cached input、
@@ -88,6 +96,7 @@ Turn identity 都来自持久记录。
 Assistant 正文按普通对话展示；运行过程使用紧凑的 progressive-disclosure row：
 
 - reasoning 完成后默认折叠；
+- 连续 reasoning 和 Tool 调用归入工作折叠块，即使开头没有 reasoning 也适用；可见内容或 Turn 边界结束该分组，可见内容保持在折叠块之外；
 - Tool request、streaming output 与 terminal outcome 按 identity 合并；
 - durable terminal content 替换 provisional streaming content；
 - system/policy activity 与 Provider 对话明确区分；
@@ -103,7 +112,7 @@ Agent process health、Thread retention state 与 Thread execution state 是三�
 独立信号。断连与 reconciliation failure 必须明确展示，不能表现为空白或静默冻结。
 
 模块 UI 仅使用 Thread 状态区和可选文件根两个固定插槽，由服务端贡献决定是否
-展示。Goal 与 Notes 在右侧栏中独立展开详情；启用但为空的模块与禁用模块明确区分。
+展示。Tasks 与 Notes 在右侧栏中独立展开详情；启用但为空的模块与禁用模块明确区分。
 未知或失败的 renderer 显示局部不可用状态，不阻断 Thread。Thread 归档或 Agent
 停机后，仍可查看可读的模块内容。
 
@@ -134,7 +143,7 @@ Files 选择器替代重复的根标题；只有一个根可用时显示普通�
 
 Recitation 展示最近一次普通请求准备时记录的有序片段及时间。它是历史证据，
 不是当前预览，也不能证明 Provider 已收到请求。查看时仅读取日志，不收集模块
-上下文。当前 Goal、Notes 可以与该快照不同。没有请求记录、请求中没有片段和
+上下文。当前 Tasks、Notes 可以与该快照不同。没有请求记录、请求中没有片段和
 读取失败必须明确区分。
 
 ## 布局与视觉

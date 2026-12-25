@@ -6,6 +6,12 @@ Juex is a long-running, local-first Agent runtime written in Go. An Agent owns
 one permanent Main Thread and may run independent Worker Threads. CLI and Web
 clients use the same durable input and event interfaces.
 
+This repository is the local reference implementation for validating Agent
+workflows with a simple architecture and filesystem-backed state.
+[JueX Managed](https://github.com/juex-ai/juex-managed) adapts proven capabilities
+into deployable, multi-user services. The two projects evolve at their own pace;
+shared components are extracted when concrete reuse warrants them.
+
 Juex is an agent runtime, not an RPC or workflow engine. Sending an Input means
 durable acceptance into a Thread; it does not imply that the next Assistant
 message is a one-to-one response.
@@ -53,8 +59,8 @@ with `juex fleet serve`.
   state, and subscriptions. A Worker records its parent but not a fixed result
   destination.
 - `/new` and `/compact` begin new Context Generations. Both retain Thread
-  history and Scratchpad; compact carries a summary and retains Goal and Notes,
-  while new asks enabled Goal and Notes Modules to clear their state.
+  history, Scratchpad, and unfinished tasks. Both remove done tasks; compact
+  carries a summary and retains Notes, while new clears enabled Notes state.
 - Active and archived Thread storage are separate. Archived Workers are
   read-only and can be restored or permanently deleted.
 - Token Usage is recorded per Provider call and aggregated per canonical
@@ -99,7 +105,7 @@ Thread index, active and archived Threads,
 media, logs, [durable Memory](internal/features/memory/README.md), Observables, and
 Extension state. Each Thread has authoritative
 metadata, Generation-segmented chronological Event history, bounded pending
-Input state, module-owned Goal and Notes state, Scratchpad, and system-managed
+Input state, module-owned Tasks and Notes state, Scratchpad, and system-managed
 spool. Current Provider context is reconstructed from the current Generation;
 Thread Explorer lists come from the Agent index.
 

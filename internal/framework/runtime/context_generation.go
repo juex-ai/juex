@@ -43,6 +43,7 @@ func (e *Engine) newContextLocked(ctx context.Context, allowActive bool) error {
 	defer func() {
 		e.pendingLifecycleMu.Unlock()
 		if renewed {
+			e.autoCompactFailures = 0
 			e.finishContextRenewal(ctx, current.Modules)
 		}
 	}()
@@ -52,7 +53,7 @@ func (e *Engine) newContextLocked(ctx context.Context, allowActive bool) error {
 		}
 	}
 	generationID := current.Thread.Projection().CurrentGeneration.ID
-	clear, err := runtimemodule.ClearContextForRenewal(ctx, current.Modules, generationID)
+	clear, err := runtimemodule.StageContextTransition(ctx, current.Modules, runtimemodule.ContextTransitionNew, generationID)
 	if err != nil {
 		return err
 	}

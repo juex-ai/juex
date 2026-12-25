@@ -71,3 +71,14 @@ WebSocket 展开后的握手 Header 变化时会重新连接。
 `${HOME}` 等其他占位符保持字面值，不读取环境变量。未知或未闭合的 JueX
 占位符会在配置校验时报错。请求缺少被引用的身份时，在网络发送前报错，
 指出 Provider/Model、Header 和变量名，不输出 Header 的值。
+
+## 摘要输出限制
+
+对于 `openai/chat`，provider/model 的 `compat.max_tokens_field` 可选择
+`max_completion_tokens`（默认）或 `max_tokens`（适用于 Ollama 等服务）。
+启用输出限制时，适配器只发送所选字段。其他协议仍使用各自的输出限制参数。
+
+模型输出上限按服务端 token 计数，压缩还会在恢复模块权威内容后检查本地估算。
+摘要目标会为包含工具与保留状态的完整下一次上下文预留空间。超长或截断的摘要
+会在有限次数内按更短目标重试；无法容纳的状态会明确报错，不会被截断或提交新
+Generation。

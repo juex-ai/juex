@@ -113,6 +113,8 @@ func ClassifyText(raw string) Classification {
 		return Classification{Kind: KindCancelled, RawCause: raw}
 	case strings.Contains(lower, "permission") || strings.Contains(lower, "denied") || strings.Contains(lower, "forbidden") || hasStatusCode(lower, "403"):
 		return Classification{Kind: KindPermission, RawCause: raw}
+	case strings.Contains(lower, "server_is_overloaded") && (strings.Contains(lower, "503 service unavailable") || hasStatusCode(lower, "503")):
+		return Classification{Kind: KindRetryable, RawCause: raw}
 	case strings.Contains(lower, "auth") || strings.Contains(lower, "unauthorized") || hasStatusCode(lower, "401"):
 		return Classification{Kind: KindAuth, RawCause: raw}
 	default:
