@@ -421,7 +421,7 @@ test("fleet operations expose roster lifecycle logs and config workflows", () =>
   assert.match(logsSource, /1000/);
   assert.match(
     configSource,
-    /updateAgentConfig\(agentId, submittedContent\)/,
+    /updateAgentConfig\(agentId, submittedContent, config\.revision\)/,
   );
   assert.match(configSource, /persistedConfig = await getAgentConfig\(agentId\)/);
   assert.match(configSource, /resolveConfigSaveFailure/);

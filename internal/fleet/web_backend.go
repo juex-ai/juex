@@ -2,6 +2,7 @@ package fleet
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -11,9 +12,10 @@ import (
 )
 
 type AgentConfig struct {
-	Path    string `json:"path"`
-	Content string `json:"content"`
-	Exists  bool   `json:"exists"`
+	Revision string `json:"revision"`
+	Path     string `json:"path"`
+	Content  string `json:"content"`
+	Exists   bool   `json:"exists"`
 }
 
 type ConfigValidationError struct {
@@ -123,7 +125,7 @@ func (m *Manager) Config(selector string) (AgentConfig, error) {
 func (m *Manager) UpdateConfig(
 	ctx context.Context,
 	selector string,
-	content []byte,
+	content []byte, revision string,
 ) (AgentConfig, RestartResult, error) {
 	entry, err := m.resolve(selector)
 	if err != nil {
@@ -153,6 +155,9 @@ func (m *Manager) UpdateConfig(
 	if err != nil {
 		return AgentConfig{}, RestartResult{AgentStatus: status}, err
 	}
+	if revision != currentConfig.Revision {
+		return AgentConfig{}, RestartResult{AgentStatus: status}, &ConflictError{AgentID: entry.ID, Reason: "configuration changed; reload before applying"}
+	}
 	content, err = mergeRedactedEnvironmentValues(content, currentConfig)
 	if err != nil {
 		return AgentConfig{}, RestartResult{AgentStatus: status}, &ConfigValidationError{Err: err}
@@ -160,21 +165,21 @@ func (m *Manager) UpdateConfig(
 	if m.configWriter == nil {
 		return AgentConfig{}, RestartResult{AgentStatus: status}, errors.New("fleet: config writer is not configured")
 	}
-	if err := m.configWriter(m.homeDir, entry.ID, content); err != nil {
+	if err := m.configWriter(m.homeDir, entry.ID, content, revision); err != nil {
 		return AgentConfig{}, RestartResult{AgentStatus: status}, err
 	}
 	configState, err := readAgentConfig(entry)
 	if err != nil {
 		return AgentConfig{}, RestartResult{AgentStatus: status}, err
 	}
-	restarted, err := m.restartEntry(ctx, entry, false)
+	restarted, err := m.restartEntry(ctx, entry, false, restartIfIdle)
 	return configState, restarted, err
 }
 
 func readAgentConfig(entry agentstate.RegistryEntry) (AgentConfig, error) {
 	path := entry.Address.ConfigPath()
-	state := AgentConfig{Path: path}
 	content, err := os.ReadFile(path)
+	state := AgentConfig{Path: path, Revision: fmt.Sprintf("%x", sha256.Sum256(content))}
 	if errors.Is(err, os.ErrNotExist) {
 		return state, nil
 	}

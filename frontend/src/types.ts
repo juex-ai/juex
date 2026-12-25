@@ -1328,10 +1328,12 @@ export interface AgentRestartResume {
 }
 
 export interface AgentActionResult extends AgentStatus {
+  deferred?: boolean;
   resume?: AgentRestartResume;
 }
 
 export interface AgentConfig {
+  revision: string;
   path: string;
   content: string;
   exists: boolean;

@@ -4,6 +4,7 @@ package config
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -59,6 +60,7 @@ type Config struct {
 	Modules                   ModulePolicy
 	WorkerThreadMaxDepth      int
 	Extensions                ExtensionPolicy
+	AgentConfigRevision       string
 	Fleet                     FleetConfig
 	EnableUserAgentsResources bool
 
@@ -539,6 +541,7 @@ func loadUserConfigForWorkDir(inventory ModuleInventory, workDir, homeDir string
 		ExternalEventTTL:          DefaultExternalEventTTL,
 		ToolTimeout:               DefaultToolTimeout,
 		Skills:                    DefaultSkillsConfig(),
+		AgentConfigRevision:       fmt.Sprintf("%x", sha256.Sum256(nil)),
 		Fleet:                     FleetConfig{Addr: DefaultFleetAddr},
 		EnableUserAgentsResources: true,
 		providerConfigs:           map[string]providerConfig{},

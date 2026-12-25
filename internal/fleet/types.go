@@ -62,7 +62,8 @@ type RestartResume struct {
 
 type RestartResult struct {
 	AgentStatus
-	Resume RestartResume `json:"resume"`
+	Deferred bool          `json:"deferred,omitempty"`
+	Resume   RestartResume `json:"resume"`
 }
 
 type RestartAgentOutcome string
@@ -175,7 +176,7 @@ func (m *Manager) RegisteredWorkspaces() (map[string]struct{}, error) {
 }
 
 // ConfigWriter validates and atomically publishes config and imported state under the lifecycle lock.
-type ConfigWriter func(homeDir, agentID string, content []byte) error
+type ConfigWriter func(homeDir, agentID string, content []byte, revision string) error
 
 type Options struct {
 	ConfigWriter ConfigWriter
@@ -274,6 +275,7 @@ type dependencies struct {
 	processAlive        func(int) (bool, error)
 	processIdentity     func(int) (string, error)
 	probe               func(context.Context, endpoint.Runtime) error
+	requestIdleRestart  func(context.Context, endpoint.Runtime) (bool, error)
 	requestShutdown     func(context.Context, endpoint.Runtime) error
 	requestRestart      func(context.Context, endpoint.Runtime) (bool, error)
 	readRestartActivity func(context.Context, endpoint.Runtime) (restartActivity, error)
@@ -307,6 +309,7 @@ func defaultDependencies() dependencies {
 		processAlive:        processExists,
 		processIdentity:     processidentity.Fingerprint,
 		probe:               endpoint.Probe,
+		requestIdleRestart:  endpoint.RequestIdleRestart,
 		requestShutdown:     endpoint.RequestShutdown,
 		requestRestart:      endpoint.RequestRestart,
 		readRestartActivity: readRestartActivity,

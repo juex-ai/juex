@@ -15,8 +15,12 @@ func NewFleet(opts fleet.Options) (*fleet.Manager, error) {
 	return fleet.New(opts)
 }
 
-func writeFleetAgentConfig(homeDir, agentID string, content []byte) error {
-	_, err := config.WriteAgentConfig(modulecatalog.Inventory(), content, homeDir, agentID, ValidateModuleConfig)
+func writeFleetAgentConfig(homeDir, agentID string, content []byte, revision string) error {
+	_, err := config.WriteAgentConfigIfRevision(modulecatalog.Inventory(), content, homeDir, agentID, revision, ValidateModuleConfig)
+	var conflict *config.ConfigRevisionConflict
+	if errors.As(err, &conflict) {
+		return &fleet.ConflictError{AgentID: agentID, Reason: conflict.Error()}
+	}
 	var validation *config.AgentConfigValidationError
 	if errors.As(err, &validation) {
 		return &fleet.ConfigValidationError{Err: validation.Err}

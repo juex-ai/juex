@@ -133,21 +133,22 @@ func (m *Manager) Stop(ctx context.Context, selector string) (AgentStatus, error
 }
 
 func (m *Manager) stopEntry(ctx context.Context, entry agentstate.RegistryEntry) (AgentStatus, error) {
-	status, _, err := m.stopEntryMode(ctx, entry, false)
+	status, _, err := m.stopEntryMode(ctx, entry, stopOnly)
 	return status, err
 }
 
-func (m *Manager) stopEntryForRestart(
-	ctx context.Context,
-	entry agentstate.RegistryEntry,
-) (AgentStatus, bool, error) {
-	return m.stopEntryMode(ctx, entry, true)
-}
+type stopMode int
+
+const (
+	stopOnly stopMode = iota
+	restartNow
+	restartIfIdle
+)
 
 func (m *Manager) stopEntryMode(
 	ctx context.Context,
 	entry agentstate.RegistryEntry,
-	restarting bool,
+	mode stopMode,
 ) (AgentStatus, bool, error) {
 	status := m.inspectStatus(ctx, entry)
 	switch status.RuntimeHealth {
@@ -173,12 +174,17 @@ func (m *Manager) stopEntryMode(
 	}
 	shutdownCtx, cancel := context.WithTimeout(ctx, m.probeTimeout)
 	restartAcknowledged := false
-	if restarting {
+	if mode == restartIfIdle {
+		restartAcknowledged, err = m.deps.requestIdleRestart(shutdownCtx, runtimeState)
+	} else if mode == restartNow {
 		restartAcknowledged, err = m.deps.requestRestart(shutdownCtx, runtimeState)
 	} else {
 		err = m.deps.requestShutdown(shutdownCtx, runtimeState)
 	}
 	cancel()
+	if errors.Is(err, endpoint.ErrRuntimeBusy) {
+		return status, false, err
+	}
 	if err != nil {
 		return status, false, &ConflictError{AgentID: entry.ID, Reason: fmt.Sprintf("verified shutdown request failed: %v", err)}
 	}
@@ -250,16 +256,14 @@ func (m *Manager) restart(
 	if err != nil {
 		return RestartResult{}, err
 	}
-	return m.restartEntry(ctx, entry, requireEligible)
+	return m.restartEntry(ctx, entry, requireEligible, restartNow)
 }
 
-// restartEntry performs a restart while the caller holds the Agent lifecycle
-// lock. Config replacement uses the same path so active Turns keep the Fleet
-// restart interruption and continuation contract.
+// restartEntry holds the lifecycle lock. Only explicit restarts may interrupt active work.
 func (m *Manager) restartEntry(
 	ctx context.Context,
 	entry agentstate.RegistryEntry,
-	requireEligible bool,
+	requireEligible bool, mode stopMode,
 ) (RestartResult, error) {
 	status := m.inspectStatus(ctx, entry)
 	result := RestartResult{AgentStatus: status}
@@ -288,7 +292,11 @@ func (m *Manager) restartEntry(
 			}
 		}
 	}
-	_, restartAcknowledged, err := m.stopEntryForRestart(ctx, entry)
+	_, restartAcknowledged, err := m.stopEntryMode(ctx, entry, mode)
+	if errors.Is(err, endpoint.ErrRuntimeBusy) {
+		result.Deferred = true
+		return result, nil
+	}
 	if err != nil {
 		return result, err
 	}

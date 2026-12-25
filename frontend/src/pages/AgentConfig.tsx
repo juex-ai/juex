@@ -78,16 +78,20 @@ export function AgentConfig() {
   }
 
   async function save() {
-    if (!agentId) return;
+    if (!agentId || !config) return;
     const submittedContent = content;
     setSaving(true);
     setError(null);
     setWarning(null);
     setNotice(null);
     try {
-      const result = await updateAgentConfig(agentId, submittedContent);
+      const result = await updateAgentConfig(agentId, submittedContent, config.revision);
       setConfig(result.config);
       setContent(result.config.content);
+      if (result.agent.deferred) {
+        setWarning("Saved. This agent is busy. Changes will take effect on its next restart.");
+        return;
+      }
       const restartWarning = agentActionWarning("restart", result.agent);
       setNotice(
         `Saved and restarted ${result.agent.name || result.agent.id}.`,
@@ -107,10 +111,8 @@ export function AgentConfig() {
         persistedConfig,
         detail,
       );
-      if (failure.config) {
-        setConfig(failure.config);
-      }
       if (failure.saved && failure.config) {
+        setConfig(failure.config);
         setContent(failure.config.content);
       }
       setError(failure.message);
@@ -164,7 +166,7 @@ export function AgentConfig() {
               disabled={loading || saving || !dirty}
             >
               <Save className="size-3.5" />
-              {saving ? "Saving..." : "Save and restart"}
+              {saving ? "Saving..." : "Save and restart if idle"}
             </Button>
           </div>
         </div>

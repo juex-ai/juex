@@ -528,7 +528,7 @@ func TestFleetWebProxyAndConfigRestart(t *testing.T) {
 		baseURL+"/agents/"+agentID+"/api/threads/"+threads.Active[0].ThreadID+"/events",
 	)
 
-	invalid := `{"content":"models: [invalid"}`
+	invalid := fmt.Sprintf(`{"revision":%q,"content":"models: [invalid"}`, visibleConfig.Revision)
 	fleetWebJSON(
 		t,
 		client,
@@ -551,7 +551,7 @@ func TestFleetWebProxyAndConfigRestart(t *testing.T) {
 	}
 
 	validBody, err := json.Marshal(map[string]string{
-		"content": strings.ReplaceAll(visibleConfig.Content, "old-model", "new-model"),
+		"revision": visibleConfig.Revision, "content": strings.ReplaceAll(visibleConfig.Content, "old-model", "new-model"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -618,7 +618,7 @@ func TestFleetWebProxyAndConfigRestart(t *testing.T) {
 	if literalContent == update.Config.Content {
 		t.Fatalf("redacted config did not contain the expected environment placeholder:\n%s", update.Config.Content)
 	}
-	literalBody, err := json.Marshal(map[string]string{"content": literalContent})
+	literalBody, err := json.Marshal(map[string]string{"revision": update.Config.Revision, "content": literalContent})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -653,12 +653,18 @@ func TestFleetWebProxyAndConfigRestart(t *testing.T) {
 		t.Fatalf("literal placeholder update reused runtime instance %q", thirdRuntime.InstanceID)
 	}
 
+	// Endpoint discovery precedes Main recovery. Wait for the running model
+	// before replacing the Workspace inputs with intentionally broken files.
+	fleetWebJSON(t, client, http.MethodGet, baseURL+"/agents/"+agentID+"/api/runtime", "", http.StatusOK, &runtimeStatus)
+	if running, err := endpoint.Inspect(t.Context(), thirdRuntime); err != nil || running.ConfigRevision != literalUpdate.Config.Revision {
+		t.Fatalf("loaded config revision %s, want %s (%v)", running.ConfigRevision, literalUpdate.Config.Revision, err)
+	}
 	writeE2EConfig(t, filepath.Join(workspace, ".juex", "retained.yaml"), "hooks: broken\nskills: broken\n")
 	writeE2EConfig(t, workspaceConfigPath, string(workspaceConfig)+"imports:\n  - source: retained.yaml\nextensions:\n  allow: [broken]\n")
 	writeE2EConfig(t, filepath.Join(workspace, ".juex", "extensions", "broken", "juex.extension.json"), "{")
 	writeE2EConfig(t, filepath.Join(agentAddress.StateDir(), "observables.json"), "{")
 	disabledContent := literalUpdate.Config.Content + "modules:\n  hooks:\n    enabled: false\n  skills:\n    enabled: false\n  extensions:\n    enabled: false\n  observables:\n    enabled: false\n"
-	disabledBody, err := json.Marshal(map[string]string{"content": disabledContent})
+	disabledBody, err := json.Marshal(map[string]string{"revision": literalUpdate.Config.Revision, "content": disabledContent})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -678,7 +684,7 @@ func TestFleetWebProxyAndConfigRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	enabledBody, err := json.Marshal(map[string]string{"content": strings.Replace(disabledContent, "hooks:\n    enabled: false", "hooks:\n    enabled: true", 1)})
+	enabledBody, err := json.Marshal(map[string]string{"revision": update.Config.Revision, "content": strings.Replace(disabledContent, "hooks:\n    enabled: false", "hooks:\n    enabled: true", 1)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -692,7 +698,7 @@ func TestFleetWebProxyAndConfigRestart(t *testing.T) {
 	}
 }
 
-func TestFleetWebConfigRestartResumesInterruptedTurn(t *testing.T) {
+func TestFleetWebConfigDefersBusyAgentAndExplicitRestartResumesTurn(t *testing.T) {
 	if testing.Short() {
 		t.Skip("compiled-binary fleet web config restart resume is slow")
 	}
@@ -781,7 +787,10 @@ func TestFleetWebConfigRestartResumesInterruptedTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	updatedContent := string(configBody) + "\n# saved through Agent config\n"
-	requestBody, err := json.Marshal(map[string]string{"content": updatedContent})
+	var initial fleet.AgentConfig
+	url := baseURL + "/api/agents/" + agentID + "/config"
+	fleetWebJSON(t, client, http.MethodGet, url, "", http.StatusOK, &initial)
+	requestBody, err := json.Marshal(map[string]string{"revision": initial.Revision, "content": updatedContent})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -798,8 +807,15 @@ func TestFleetWebConfigRestartResumesInterruptedTurn(t *testing.T) {
 		http.StatusOK,
 		&updated,
 	)
-	if updated.Config.Content != updatedContent ||
-		!updated.Agent.Resume.Required ||
+	if updated.Config.Content != updatedContent || updated.Config.Revision == initial.Revision || !updated.Agent.Deferred || updated.Agent.PID != oldRuntime.PID || updated.Agent.Resume.Required {
+		t.Fatalf("busy config save = %+v", updated)
+	}
+	fleetWebJSON(t, client, http.MethodPut, url, string(requestBody), http.StatusConflict, nil)
+	if current := waitFleetRuntime(t, agentAddress); current.InstanceID != oldRuntime.InstanceID || providerCalls.Load() != 1 {
+		t.Fatal("save interrupted the active Agent")
+	}
+	fleetWebJSON(t, client, http.MethodPost, baseURL+"/api/agents/"+agentID+"/restart", "", http.StatusOK, &updated.Agent)
+	if !updated.Agent.Resume.Required ||
 		!updated.Agent.Resume.Sent ||
 		updated.Agent.Resume.ThreadID != threadID {
 		t.Fatalf("config restart response = %+v", updated)

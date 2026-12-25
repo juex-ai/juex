@@ -54,7 +54,7 @@ type backend interface {
 	Remove(context.Context, string, fleet.RemoveOptions) (fleet.RemovedAgent, error)
 	Logs(string, int) ([]byte, error)
 	Config(string) (fleet.AgentConfig, error)
-	UpdateConfig(context.Context, string, []byte) (fleet.AgentConfig, fleet.RestartResult, error)
+	UpdateConfig(context.Context, string, []byte, string) (fleet.AgentConfig, fleet.RestartResult, error)
 	Endpoint(context.Context, string) (endpoint.Runtime, error)
 }
 
@@ -392,7 +392,8 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request, selector s
 		writeJSON(w, http.StatusOK, configState)
 	case http.MethodPut:
 		var body struct {
-			Content *string `json:"content"`
+			Content  *string `json:"content"`
+			Revision string  `json:"revision"`
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxConfigRequestBytes)
 		decoder := json.NewDecoder(r.Body)
@@ -406,8 +407,8 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request, selector s
 			writeError(w, http.StatusBadRequest, "bad_request", "request body must be JSON with a content string")
 			return
 		}
-		if body.Content == nil {
-			writeError(w, http.StatusBadRequest, "bad_request", "content is required")
+		if body.Content == nil || body.Revision == "" {
+			writeError(w, http.StatusBadRequest, "bad_request", "content and revision are required")
 			return
 		}
 		if err := requireJSONEOF(decoder); err != nil {
@@ -417,7 +418,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request, selector s
 		configState, restarted, err := s.manager.UpdateConfig(
 			r.Context(),
 			selector,
-			[]byte(*body.Content),
+			[]byte(*body.Content), body.Revision,
 		)
 		if err != nil {
 			writeFleetError(w, err)

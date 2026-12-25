@@ -164,7 +164,7 @@ func (f *fakeBackend) Config(selector string) (fleet.AgentConfig, error) {
 func (f *fakeBackend) UpdateConfig(
 	_ context.Context,
 	selector string,
-	content []byte,
+	content []byte, _ string,
 ) (fleet.AgentConfig, fleet.RestartResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -630,7 +630,7 @@ func TestFleetAPIResponseShapes(t *testing.T) {
 			name:       "config put",
 			method:     http.MethodPut,
 			path:       "/api/agents/aaaaaa/config",
-			body:       `{"content":"models: [local:test]\n"}`,
+			body:       `{"revision":"current","content":"models: [local:test]\n"}`,
 			wantStatus: http.StatusOK,
 			assert: func(t *testing.T, body []byte) {
 				var got struct {
@@ -856,7 +856,7 @@ func TestFleetAPIErrorMappingAndInputBounds(t *testing.T) {
 			},
 			method:     http.MethodPut,
 			path:       "/api/agents/aaaaaa/config",
-			body:       strings.NewReader(`{"content":"bad"}`),
+			body:       strings.NewReader(`{"revision":"current","content":"bad"}`),
 			wantStatus: http.StatusBadRequest,
 		},
 		{

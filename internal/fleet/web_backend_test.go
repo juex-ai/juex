@@ -205,6 +205,15 @@ func TestReadOnlyStateRequiresBoundWorkspace(t *testing.T) {
 	}
 }
 
+func configRevision(t *testing.T, entry agentstate.RegistryEntry) string {
+	t.Helper()
+	c, err := readAgentConfig(entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c.Revision
+}
+
 func TestUpdateConfigPreflightsBeforeWriting(t *testing.T) {
 	home, _, entry := prepareFleetConfigTest(t)
 	entry.Agent.Enabled = false
@@ -234,7 +243,7 @@ func TestUpdateConfigPreflightsBeforeWriting(t *testing.T) {
 		deps:         deps,
 	}
 
-	if _, _, err := manager.UpdateConfig(context.Background(), entry.ID, validFleetConfig("new-model")); err == nil {
+	if _, _, err := manager.UpdateConfig(context.Background(), entry.ID, validFleetConfig("new-model"), configRevision(t, entry)); err == nil {
 		t.Fatal("UpdateConfig accepted a disabled agent")
 	}
 	got, err := os.ReadFile(configPath)
@@ -260,13 +269,13 @@ func TestUpdateConfigRejectsInvalidModuleDeclarationsBeforeWriting(t *testing.T)
 			}
 			deps := configTestDependencies(entry, runtimeState)
 			shutdowns := 0
-			deps.requestRestart = func(context.Context, endpoint.Runtime) (bool, error) {
+			deps.requestIdleRestart = func(context.Context, endpoint.Runtime) (bool, error) {
 				shutdowns++
 				return false, errors.New("unexpected restart")
 			}
 			manager := &Manager{configWriter: testConfigWriter, homeDir: home, probeTimeout: time.Second, deps: deps}
 			candidate := append(validFleetConfig("new-model"), []byte(overlay)...)
-			_, _, err := manager.UpdateConfig(context.Background(), entry.ID, candidate)
+			_, _, err := manager.UpdateConfig(context.Background(), entry.ID, candidate, configRevision(t, entry))
 			var validation *ConfigValidationError
 			if !errors.As(err, &validation) {
 				t.Errorf("UpdateConfig error = %v, want invalid module validation", err)
@@ -317,7 +326,7 @@ func TestUpdateConfigRejectsAmbiguousRuntimeBeforeWriting(t *testing.T) {
 	if _, _, err := manager.UpdateConfig(
 		context.Background(),
 		entry.ID,
-		validFleetConfig("new-model"),
+		validFleetConfig("new-model"), configRevision(t, entry),
 	); err == nil {
 		t.Fatal("UpdateConfig accepted an ambiguous runtime")
 	}
@@ -342,11 +351,7 @@ func TestUpdateConfigUsesRestartContinuationPolicy(t *testing.T) {
 		wantDiagnostic string
 	}{
 		{
-			name:           "active turn resumes",
-			activity:       statusapi.ActivityWorking,
-			wantRequired:   true,
-			wantSent:       true,
-			wantResumeCall: 1,
+			name: "busy runtime keeps working", activity: statusapi.ActivityWorking,
 		},
 		{
 			name:     "idle restart does not resume",
@@ -361,8 +366,8 @@ func TestUpdateConfigUsesRestartContinuationPolicy(t *testing.T) {
 			wantResumeCall: 1,
 		},
 		{
-			name:           "resume failure remains non fatal",
-			activity:       statusapi.ActivityWorking,
+			name:     "resume failure remains non fatal",
+			activity: statusapi.ActivityIdle, turnState: statusapi.TurnErrored,
 			resumeErr:      errors.New("resume rejected"),
 			wantRequired:   true,
 			wantResumeCall: 1,
@@ -385,7 +390,7 @@ func TestUpdateConfigUsesRestartContinuationPolicy(t *testing.T) {
 			configState, restarted, err := manager.UpdateConfig(
 				context.Background(),
 				entry.ID,
-				validFleetConfig("new-model"),
+				validFleetConfig("new-model"), configRevision(t, entry),
 			)
 			if err != nil {
 				t.Fatal(err)
@@ -393,7 +398,11 @@ func TestUpdateConfigUsesRestartContinuationPolicy(t *testing.T) {
 			if !configState.Exists || !strings.Contains(configState.Content, "new-model") {
 				t.Fatalf("config state = %+v", configState)
 			}
-			if restarted.RuntimeHealth != RuntimeHealthy || restarted.PID != newRuntime.PID {
+			wantPID := newRuntime.PID
+			if test.activity == statusapi.ActivityWorking {
+				wantPID = 42
+			}
+			if restarted.Deferred != (test.activity == statusapi.ActivityWorking) || restarted.RuntimeHealth != RuntimeHealthy || restarted.PID != wantPID {
 				t.Fatalf("status = %+v", restarted.AgentStatus)
 			}
 			if restarted.Resume.Required != test.wantRequired ||
@@ -460,9 +469,12 @@ func configRestartTestManager(
 		return (state.Load() == 0 && pid == oldRuntime.PID) ||
 			(state.Load() == 2 && pid == newRuntime.PID), nil
 	}
-	deps.requestRestart = func(_ context.Context, got endpoint.Runtime) (bool, error) {
+	deps.requestIdleRestart = func(_ context.Context, got endpoint.Runtime) (bool, error) {
 		if !got.Matches(oldRuntime) {
 			t.Fatalf("shutdown runtime = %+v", got)
+		}
+		if activity == statusapi.ActivityWorking {
+			return false, endpoint.ErrRuntimeBusy
 		}
 		state.Store(1)
 		return true, nil
@@ -602,8 +614,8 @@ providers:
 `)
 }
 
-func testConfigWriter(homeDir, agentID string, content []byte) error {
-	_, err := config.WriteAgentConfig(modulecatalog.Inventory(), content, homeDir, agentID, nil)
+func testConfigWriter(homeDir, agentID string, content []byte, revision string) error {
+	_, err := config.WriteAgentConfigIfRevision(modulecatalog.Inventory(), content, homeDir, agentID, revision, nil)
 	var validation *config.AgentConfigValidationError
 	if errors.As(err, &validation) {
 		return &ConfigValidationError{Err: validation.Err}
@@ -615,7 +627,7 @@ func TestConfigPublicationHoldsLifecycleLockBeforeRestart(t *testing.T) {
 	home, _, entry := prepareFleetConfigTest(t)
 	manager, _, _ := configRestartTestManager(t, home, entry, statusapi.ActivityIdle, "", nil)
 	wrote := false
-	manager.configWriter = func(gotHome, gotID string, content []byte) error {
+	manager.configWriter = func(gotHome, gotID string, content []byte, revision string) error {
 		if gotHome != home || gotID != entry.ID {
 			t.Fatalf("publication target=%s/%s", gotHome, gotID)
 		}
@@ -627,20 +639,20 @@ func TestConfigPublicationHoldsLifecycleLockBeforeRestart(t *testing.T) {
 		if !errors.As(err, &conflict) {
 			t.Fatalf("publication is outside the lifecycle lock: %v", err)
 		}
-		if err := testConfigWriter(gotHome, gotID, content); err != nil {
+		if err := testConfigWriter(gotHome, gotID, content, revision); err != nil {
 			return err
 		}
 		wrote = true
 		return nil
 	}
-	restart := manager.deps.requestRestart
-	manager.deps.requestRestart = func(ctx context.Context, state endpoint.Runtime) (bool, error) {
+	restart := manager.deps.requestIdleRestart
+	manager.deps.requestIdleRestart = func(ctx context.Context, state endpoint.Runtime) (bool, error) {
 		if !wrote {
 			t.Fatal("restart preceded atomic configuration publication")
 		}
 		return restart(ctx, state)
 	}
-	if _, _, err := manager.UpdateConfig(t.Context(), entry.ID, validFleetConfig("next-model")); err != nil {
+	if _, _, err := manager.UpdateConfig(t.Context(), entry.ID, validFleetConfig("next-model"), configRevision(t, entry)); err != nil {
 		t.Fatal(err)
 	}
 	if !wrote {

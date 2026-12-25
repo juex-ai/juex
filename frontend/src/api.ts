@@ -692,12 +692,13 @@ export async function getAgentConfig(id: string): Promise<AgentConfig> {
 export async function updateAgentConfig(
   id: string,
   content: string,
+  revision: string,
 ): Promise<AgentConfigUpdateResponse> {
   return jsonOrThrow(
     await fetch(`/api/agents/${encodeURIComponent(id)}/config`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ content }),
+      body: JSON.stringify({ content, revision }),
     }),
   );
 }
