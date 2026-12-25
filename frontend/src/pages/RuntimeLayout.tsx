@@ -48,7 +48,7 @@ export function RuntimeLayout() {
   }, [agentId, resourceRevision.runtime, needsCatalog]);
 
   const sectionEnabled = (id: RuntimeSection) =>
-    (id !== "extensions" && id !== "observables") ||
+    (id !== "extensions" && id !== "observables" && id !== "memory") ||
     (data !== null && runtimeModuleEnabled(data, id));
 
   return (
@@ -75,10 +75,10 @@ export function RuntimeLayout() {
         )
       ) : needsCatalog && !sectionEnabled(section) ? (
         <p className="p-6 text-sm text-muted-foreground">
-          {section === "extensions" ? "Extensions" : "Observables"} module is disabled for this Agent.
+          {runtimeSections.find((item) => item.id === section)?.label} module is disabled for this Agent.
         </p>
       ) : (
-        <Outlet context={{ data, error, lastUpdated }} />
+        <Outlet context={{ data, error, lastUpdated }} key={agentId} />
       )}
     </div>
   );

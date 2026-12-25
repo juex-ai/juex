@@ -46,6 +46,7 @@ export function agentSwitchPath(agentID: string, pathname: string): string {
   }
   if (
     suffix === "/runtime/extensions" ||
+    suffix === "/runtime/memory" ||
     suffix === "/runtime/logs" ||
     suffix === "/runtime/config"
   ) {

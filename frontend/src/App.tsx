@@ -27,6 +27,7 @@ const ThreadExplorer = lazy(() =>
 const Thread = lazy(() =>
   import("@/pages/Thread").then((module) => ({ default: module.Thread }))
 );
+const Memory = lazy(() => import("@/pages/Memory"));
 const Observables = lazy(() =>
   import("@/pages/Observables").then((module) => ({
     default: module.Observables,
@@ -120,6 +121,14 @@ const router = createBrowserRouter([
                 element: (
                   <RouteSuspense>
                     <Extensions />
+                  </RouteSuspense>
+                ),
+              },
+              {
+                path: "memory",
+                element: (
+                  <RouteSuspense>
+                    <Memory />
                   </RouteSuspense>
                 ),
               },

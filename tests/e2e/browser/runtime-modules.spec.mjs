@@ -7,7 +7,7 @@ async function runtimeFixture(page, { enabled = false, mcpError = false } = {}) 
   let runtimeReads = 0;
   const status = {
     start_time: "2026-09-07T00:00:00Z", work_dir: "/tmp/runtime-modules",
-    modules: enabled ? ["shell", "mcp", "skills", "hooks", "observables"].map((id) => ({ id, scope: "runtime" })) : [],
+    modules: enabled ? ["shell", "mcp", "skills", "hooks", "observables", "memory"].map((id) => ({ id, scope: "runtime" })) : [],
     provider: { capabilities: { tools: true } }, shell: {}, sandbox: { enabled: false },
     extensions: { enabled, count: 0, items: [] }, tools: { count: 0, groups: [] },
     mcp: { configured: mcpError ? 1 : 0, connected: 0, errors: mcpError ? 1 : 0,
@@ -39,7 +39,7 @@ test("disabled runtime modules are explicit and direct Observable routes do not 
   await expect(page.getByRole("option", { name: "Extensions" })).toHaveAttribute("aria-disabled", "true");
   await page.keyboard.press("Escape");
   expect(reads.runtimeReads()).toBe(1);
-  for (const suffix of ["observables", "observables/hidden", "extensions"]) {
+  for (const suffix of ["observables", "observables/hidden", "extensions", "memory"]) {
     await page.goto(`/agents/test-agent/runtime/${suffix}`);
     await expect(page.getByText(/module is disabled for this Agent\./)).toBeVisible();
   }
@@ -108,3 +108,35 @@ for (const width of [1440, 820, 390, 320]) {
     await expect(page.getByRole('link', { name: 'Thread Explorer' })).toBeVisible();
   });
 }
+
+test("agent memory protects concurrent updates and counts UTF-8 body bytes", async ({ page }) => {
+  await runtimeFixture(page, { enabled: true });
+  let saved = { name: "notes", type: "project", description: "Project notes", body: "Original", revision: "first" };
+  await page.route("**/agents/test-agent/api/memory", (route) => {
+    const request = route.request();
+    if (request.method() === "GET") return route.fulfill({ json: [saved] });
+    if (request.postDataJSON().revision !== saved.revision) {
+      return route.fulfill({ status: 409, json: { message: "Memory changed" } });
+    }
+    saved = { ...request.postDataJSON(), revision: "next" };
+    return route.fulfill({ json: saved });
+  });
+  await page.goto("/agents/test-agent/runtime/memory");
+  const body = page.getByLabel("Markdown");
+  const save = page.getByRole("button", { name: "Save memory" });
+  await expect(body).toHaveValue("Original");
+  await body.fill("字".repeat(11000));
+  await expect(save).toBeDisabled();
+  await body.fill("Edit");
+  saved = { ...saved, body: "Worker", revision: "worker" };
+  await save.click();
+  await expect(page.getByRole("alert")).toHaveText("Memory changed");
+  await expect(body).toHaveValue("Edit");
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Reload" }).click();
+  await expect(body).toHaveValue("Worker");
+  await body.fill("Merged");
+  await save.click();
+  await expect(save).toBeDisabled();
+  await expect.poll(() => saved.body).toBe("Merged");
+});

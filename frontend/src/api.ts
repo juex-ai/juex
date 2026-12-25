@@ -704,3 +704,31 @@ export async function updateAgentConfig(
 }
 
 export { APIError };
+
+export interface MemoryDocument {
+  name: string;
+  description: string;
+  type: string;
+  body: string;
+  revision: string;
+}
+
+export async function listMemory(agentId: string): Promise<MemoryDocument[]> {
+  return jsonOrThrow(await fetch(agentPagePath(agentId, "/api/memory")));
+}
+
+export async function changeMemory(
+  agentId: string,
+  method: "PUT" | "DELETE",
+  document: MemoryDocument,
+): Promise<MemoryDocument | null> {
+  return jsonOrThrow(
+    await fetch(agentPagePath(agentId, "/api/memory"), {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(method === "DELETE"
+        ? { name: document.name, revision: document.revision }
+        : document),
+    }),
+  );
+}

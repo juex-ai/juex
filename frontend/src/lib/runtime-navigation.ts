@@ -1,6 +1,7 @@
 export type RuntimeSection =
   | "overview"
   | "extensions"
+  | "memory"
   | "observables"
   | "logs"
   | "config";
@@ -11,6 +12,7 @@ export const runtimeSections: ReadonlyArray<{
 }> = [
   { id: "overview", label: "Overview" },
   { id: "extensions", label: "Extensions" },
+  { id: "memory", label: "Memory" },
   { id: "observables", label: "Observables" },
   { id: "logs", label: "Logs" },
   { id: "config", label: "Config" },
@@ -21,6 +23,7 @@ export function runtimeSectionFromPath(pathname: string): RuntimeSection {
   const section = suffix.split("/", 1)[0];
   switch (section) {
     case "extensions":
+    case "memory":
     case "observables":
     case "logs":
     case "config":

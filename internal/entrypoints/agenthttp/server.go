@@ -206,6 +206,7 @@ func (s *Server) registerAPIRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/status/events", s.handleAgentStatusEvents)
 	mux.HandleFunc("/api/resource-events", s.handleResourceEvents)
 	mux.HandleFunc("/api/runtime", s.handleRuntimeStatus)
+	mux.HandleFunc("/api/memory", s.handleMemory)
 	mux.HandleFunc("/api/observables", s.handleObservables)
 	mux.HandleFunc("/api/observables/", s.dispatchObservable)
 }

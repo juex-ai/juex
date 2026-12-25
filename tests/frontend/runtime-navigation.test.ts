@@ -11,6 +11,7 @@ test("runtime sections expose the canonical selector order and routes", () => {
   assert.deepEqual(runtimeSections, [
     { id: "overview", label: "Overview" },
     { id: "extensions", label: "Extensions" },
+    { id: "memory", label: "Memory" },
     { id: "observables", label: "Observables" },
     { id: "logs", label: "Logs" },
     { id: "config", label: "Config" },

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +15,7 @@ import (
 	"github.com/juex-ai/juex/internal/app"
 	"github.com/juex-ai/juex/internal/app/config"
 	"github.com/juex-ai/juex/internal/app/modulecatalog"
+	"github.com/juex-ai/juex/internal/entrypoints/agenthttp"
 	extensionsmodule "github.com/juex-ai/juex/internal/features/extensions"
 	hooksmodule "github.com/juex-ai/juex/internal/features/hooks"
 	mcpmodule "github.com/juex-ai/juex/internal/features/mcp"
@@ -483,4 +486,56 @@ func TestEndToEnd_MemoryMainAndConcurrentWorkersShareAgentStore(t *testing.T) {
 	if err != nil || strings.Count(string(index), "](") != 2 {
 		t.Fatalf("shared index=%q, %v", index, err)
 	}
+}
+
+func TestPrivateMemoryWebAndToolsShareOneStore(t *testing.T) {
+	cfg := memoryConfig(t)
+	server := agenthttp.NewServer(agenthttp.Options{Cfg: cfg})
+	t.Cleanup(server.Close)
+	h := server.APIHandler()
+	call := func(h http.Handler, method, body string, want int) string {
+		t.Helper()
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, httptest.NewRequest(method, "/api/memory", strings.NewReader(body)))
+		if rr.Code != want {
+			t.Fatalf("%s memory: %d %s", method, rr.Code, rr.Body.String())
+		}
+		return rr.Body.String()
+	}
+	input := `{"name":"project","description":"scope","type":"project","body":"private fact"}`
+	original := call(h, "PUT", input, 200)
+	call(h, "PUT", input, 409)
+	edited := call(h, "PUT", strings.Replace(original, "private fact", "updated fact", 1), 200)
+	if !strings.Contains(call(h, "GET", "", 200), "updated fact") {
+		t.Fatal("missing saved memory")
+	}
+	call(h, "PUT", strings.Replace(edited, "updated fact", strings.Repeat("中", 11000), 1), 413)
+	other := agenthttp.NewServer(agenthttp.Options{Cfg: memoryConfig(t)})
+	t.Cleanup(other.Close)
+	if strings.TrimSpace(call(other.APIHandler(), "GET", "", 200)) != "[]" {
+		t.Fatal("cross-Agent read")
+	}
+	store := memory.NewStore(cfg.RuntimePaths().StateDir)
+	hits, err := store.Search(t.Context(), "updated fact")
+	if err != nil || len(hits) != 1 {
+		t.Fatalf("tool search: %v %v", hits, err)
+	}
+	hits[0].Body = "worker change"
+	if _, err = store.Write(t.Context(), hits[0]); err != nil {
+		t.Fatal(err)
+	}
+	call(h, "PUT", edited, 409)
+	call(h, "DELETE", edited, 409)
+	var current []json.RawMessage
+	if err = json.Unmarshal([]byte(call(h, "GET", "", 200)), &current); err != nil || len(current) != 1 || !strings.Contains(string(current[0]), "worker change") {
+		t.Fatalf("read after conflict: %v %s", err, current)
+	}
+	call(h, "DELETE", string(current[0]), 200)
+	if hits, err = store.Search(t.Context(), ""); err != nil || len(hits) != 0 {
+		t.Fatalf("delete: %v %v", hits, err)
+	}
+	cfg.Modules[memory.ModuleID] = config.ModuleSettings{Enabled: false}
+	disabled := agenthttp.NewServer(agenthttp.Options{Cfg: cfg})
+	t.Cleanup(disabled.Close)
+	call(disabled.APIHandler(), "GET", "", 404)
 }

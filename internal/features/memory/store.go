@@ -3,6 +3,8 @@ package memory
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -29,6 +31,14 @@ type Entry struct {
 	CreatedAt   time.Time `yaml:"created_at" json:"created_at"`
 	UpdatedAt   time.Time `yaml:"updated_at" json:"updated_at"`
 	Body        string    `yaml:"-" json:"body"`
+}
+
+var ErrConflict = errors.New("memory changed; reload before editing")
+
+// Revision also detects hand edits that leave the frontmatter timestamps intact.
+func (e Entry) Revision() string {
+	data, _ := json.Marshal(e)
+	return fmt.Sprintf("%x", sha256.Sum256(data))
 }
 
 // Store is a view of one Agent's shared on-disk knowledge. Different Store
@@ -67,6 +77,15 @@ func (s *Store) Search(ctx context.Context, query string) ([]Entry, error) {
 // Write returns the committed entry even if a later index or durability step
 // fails, so callers can distinguish partial publication from an unchanged store.
 func (s *Store) Write(ctx context.Context, entry Entry) (Entry, error) {
+	return s.write(ctx, entry, nil)
+}
+
+// WriteIfRevision creates only when revision is empty, or updates the matching entry.
+func (s *Store) WriteIfRevision(ctx context.Context, entry Entry, revision string) (Entry, error) {
+	return s.write(ctx, entry, &revision)
+}
+
+func (s *Store) write(ctx context.Context, entry Entry, revision *string) (Entry, error) {
 	if err := validateEntry(entry); err != nil {
 		return Entry{}, err
 	}
@@ -78,7 +97,16 @@ func (s *Store) Write(ctx context.Context, entry Entry) (Entry, error) {
 		}
 		now := time.Now().UTC()
 		entry.CreatedAt, entry.UpdatedAt = now, now
-		if previous, err := readEntry(root, name); err == nil && !previous.CreatedAt.IsZero() {
+		previous, readErr := readEntry(root, name)
+		if revision != nil {
+			if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
+				return readErr
+			}
+			if (readErr == nil && previous.Revision() != *revision) || (readErr != nil && *revision != "") {
+				return ErrConflict
+			}
+		}
+		if readErr == nil && !previous.CreatedAt.IsZero() {
 			entry.CreatedAt = previous.CreatedAt
 		}
 		header, err := yaml.Marshal(entry)
@@ -105,6 +133,14 @@ func (s *Store) Write(ctx context.Context, entry Entry) (Entry, error) {
 }
 
 func (s *Store) Delete(ctx context.Context, name string) error {
+	return s.delete(ctx, name, nil)
+}
+
+func (s *Store) DeleteIfRevision(ctx context.Context, name, revision string) error {
+	return s.delete(ctx, name, &revision)
+}
+
+func (s *Store) delete(ctx context.Context, name string, revision *string) error {
 	if err := validateName(name); err != nil {
 		return err
 	}
@@ -115,6 +151,15 @@ func (s *Store) Delete(ctx context.Context, name string) error {
 		}
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		if revision != nil {
+			prev, err := readEntry(root, file)
+			if errors.Is(err, os.ErrNotExist) || (err == nil && prev.Revision() != *revision) {
+				return ErrConflict
+			}
+			if err != nil {
+				return err
+			}
 		}
 		if err := root.Remove(file); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
