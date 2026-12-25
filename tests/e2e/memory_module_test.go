@@ -539,3 +539,20 @@ func TestPrivateMemoryWebAndToolsShareOneStore(t *testing.T) {
 	t.Cleanup(disabled.Close)
 	call(disabled.APIHandler(), "GET", "", 404)
 }
+
+func TestServiceHomeRequiresOfflineMigration(t *testing.T) {
+	for _, marker := range []string{"fleet/supervisor.json", "services/memory/state/state.json"} {
+		home := t.TempDir()
+		t.Setenv("JUEX_HOME", home)
+		path := filepath.Join(home, marker)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("{}"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := agentstate.EffectiveHome(); err == nil || !strings.Contains(err.Error(), "offline migration") {
+			t.Fatalf("service Home %s: %v", marker, err)
+		}
+	}
+}

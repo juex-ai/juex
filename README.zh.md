@@ -83,7 +83,9 @@ juex agent send --wait "implement the next task"
 `$JUEX_HOME` 与默认 Home 不同时，其 `juex.yaml` 位于用户层与 Workspace 层
 之间。个人与 Workspace MCP 定义分别
 位于对应的 `.agents/mcp.json`。通过 Fleet 保存 Agent 配置时会原子校验完整
-配置链并重启该 Agent。
+配置链并核对版本。繁忙的 Agent 继续工作，在下次重启时加载改动。
+
+v0.0.3 的 Home 请在启动 Fleet 前按[离线迁移指南](internal/features/memory/README.zh.md#从-v003-迁移-home)转换。
 
 可编辑的 Observable 定义位于
 `$JUEX_HOME/agents/<agent-id>/observables.json`；它随 Agent 保存，不出现在

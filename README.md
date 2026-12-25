@@ -89,7 +89,10 @@ load in that order, with a distinct `$JUEX_HOME/juex.yaml` between the user and
 Workspace layers.
 Personal and Workspace MCP definitions live under their respective
 `.agents/mcp.json` files. Saving Agent configuration through Fleet validates
-the complete chain atomically and restarts that Agent.
+the complete chain and checks the saved revision. Busy Agents keep working
+and load changes on their next restart.
+
+For a v0.0.3 Home, follow the [offline migration guide](internal/features/memory/README.md#upgrade-a-v003-home) before starting Fleet.
 
 Editable Observable definitions live at
 `$JUEX_HOME/agents/<agent-id>/observables.json`; they follow the Agent rather

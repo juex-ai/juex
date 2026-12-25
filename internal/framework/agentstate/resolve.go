@@ -64,13 +64,13 @@ var (
 
 func EffectiveHome() (string, error) {
 	if configured := strings.TrimSpace(os.Getenv("JUEX_HOME")); configured != "" {
-		return canonicalPath(configured)
+		return resolveHome(configured)
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", fmt.Errorf("agentstate: resolve user home: %w", err)
 	}
-	return canonicalPath(filepath.Join(home, ".juex"))
+	return resolveHome(filepath.Join(home, ".juex"))
 }
 
 func Resolve(opts Options) (Resolution, error) {
@@ -164,6 +164,15 @@ func resolveHome(explicit string) (string, error) {
 	home, err := canonicalPath(explicit)
 	if err != nil {
 		return "", fmt.Errorf("agentstate: resolve effective home %q: %w", explicit, err)
+	}
+	// A former service Home can contain privileged automation Agents with
+	// autostart enabled. Never launch them as ordinary local Agents.
+	for _, marker := range []string{"fleet/supervisor.json", "services/memory/state/state.json"} {
+		if _, err := os.Lstat(filepath.Join(home, marker)); err == nil {
+			return "", fmt.Errorf("agentstate: %s needs offline migration from v0.0.3; see scripts/migrate_v003.py", home)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
 	}
 	return home, nil
 }

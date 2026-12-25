@@ -106,8 +106,9 @@ extensions/
 配置按 built-in、默认 Home、不同的 JUEX_HOME、Workspace、Agent，最后可选的
 临时显式覆盖依次加载。Import 继承声明它的配置层 scope。Agent `juex.yaml`
 使用普通 schema 与 merge 规则，但不能拥有 Fleet 设置。Fleet 配置更新会先校验
-完整配置链，再原子发布 Agent 文件与远程 import cache，之后重启选定 Agent；
-Workspace 配置保持不变。
+完整配置链，核对版本后原子发布 Agent 文件与远程 import cache。配置重启在
+生命周期锁内预留空闲 Main 和 Worker，检查休眠 Thread 的输入队列。繁忙 Agent
+下次重启时加载新配置。Workspace 配置保持不变。
 
 `thread.json` 是 Thread 身份、拓扑、lifecycle、时间戳与 Context Generation
 registry 的权威。它还物化有界 counter、context status、Pending Input 数量和

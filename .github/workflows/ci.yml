@@ -27,6 +27,7 @@ jobs:
         with:
           version: latest
       - run: make docs-check
+      - run: uv run python -m unittest scripts.test_migrate_v003
 
   frontend:
     runs-on: ubuntu-latest

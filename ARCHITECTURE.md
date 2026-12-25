@@ -114,8 +114,10 @@ Configuration loads as built-ins, default Home, distinct JUEX_HOME, Workspace,
 Agent, then an optional transient explicit override. Imports inherit the scope
 of the declaring layer. Agent `juex.yaml` uses the ordinary schema and merge
 rules, but cannot own Fleet settings. Fleet config updates validate the whole
-chain and publish the Agent file and remote-import cache atomically before
-restarting the selected Agent under the same lifecycle lock. App provides the
+chain and compare the saved revision before atomically publishing the Agent
+file and remote-import cache. Under the lifecycle lock, a config restart
+reserves idle Main and Worker Threads and checks dormant input queues.
+Busy Agents apply the saved configuration at their next restart. App provides the
 atomic publisher; passive stopped-Agent inspection resolves selection without
 fetching remote imports, publishing caches or starting resources. Workspace
 configuration is unchanged.

@@ -23,9 +23,27 @@ App 会先解析嵌入式调用的相对路径，再注入绝对的 Agent 存储
 可观察但不阻断流程；取消和策略检查点失败仍向上传递。
 
 构造、工具目录和指导文本不进行 Memory 文件操作。关闭后不提供工具、指导或维护。
-知识在 `/new`、关闭进程、关闭和移除 Module 后保留；仅显式 `memory_delete`
-删除条目。提示指导不会注入索引或全部条目正文。Memory 不自动提炼知识，不提供
-旧工具别名或数据迁移。
+知识在 `/new`、关闭进程、关闭 Module 后保留。Runtime → Memory 编辑所选运行中
+Agent 的同一批文件。保存会在锁内核对版本，编辑器限制正文为 32 KiB UTF-8，
+删除需要确认。Agent 不自动提炼知识，提示也不会注入完整索引。
+
+## 从 v0.0.3 迁移 Home
+
+停止 Fleet、独立服务和 Agent，制作受保护的离线快照。在仓库根目录先预览，
+再将逐条核对过的普通记忆分配给一个 Agent ID。
+
+```sh
+uv run scripts/migrate_v003.py /backup/home
+uv run scripts/migrate_v003.py /backup/home --assign notes=abcdef --output /staging/home
+```
+
+目标目录必须是新路径。工具复制普通 Agent 的身份、Thread、Task、日程及配置，
+保留 Workspace 路径，从 Home 和 Agent 配置中移除服务设置。需另行核对导入项和
+外部 Workspace 配置。指定归属的普通条目写为 `import-<id>.md`。结构化历史、
+禁止保存或已删除的知识、未分配条目、停用的旧私有文件和 Supervisor 数据都留在
+快照。结构化事实先在 v0.0.3 核对，再手动保存当前有效的知识。转换前应处理未完成
+的提交和受限 Worker。切换前检查新 Home 的注册信息、历史与各 Agent 搜索结果。
+保留原 Home 及对应的二进制文件以便回滚。
 
 ## 从已退役的 Memory Extension 切换
 

@@ -33,9 +33,31 @@ still propagate.
 
 Construction, tool catalogs, and guidance perform no Memory file work. Disabled
 Memory contributes no tools, guidance, or maintenance. Knowledge survives `/new`,
-shutdown, disabling, and removal of the Module; only explicit `memory_delete`
-removes entries. Prompt guidance never injects the index or all entry bodies.
-Memory has no automatic extraction, legacy tool aliases, or data migration.
+shutdown and disabling the Module. Runtime → Memory edits the same documents
+on the selected running Agent. The editor checks the revision under the store
+lock and limits new bodies to 32 KiB of UTF-8. Delete requires confirmation.
+The Agent never automatically extracts knowledge or injects the full index.
+
+## Upgrade a v0.0.3 Home
+
+Stop Fleet, its services and Agents. Take a private offline snapshot. Preview it
+from the repository root, then assign each reviewed plain entry to one Agent ID.
+
+```sh
+uv run scripts/migrate_v003.py /backup/home
+uv run scripts/migrate_v003.py /backup/home --assign notes=abcdef --output /staging/home
+```
+
+Use a fresh destination. The tool copies ordinary Agent identities, Threads,
+Tasks, schedules and configuration, preserving Workspace paths. It removes
+service settings from the Home and Agent overlays. Review imports and external
+Workspace configuration separately. Only explicitly assigned plain entries
+become `import-<id>.md`. Structured history, suppressed or deleted knowledge,
+unassigned entries, dormant private files and Supervisor data stay in the
+snapshot. Review structured facts in v0.0.3 before manually saving current
+knowledge. Resolve pending commits and restricted Workers before conversion.
+Verify the staged registry, history and per-Agent search before switching Homes.
+Keep the original Home and matching binary together for rollback.
 
 ## Switch from the retired Memory Extension
 
