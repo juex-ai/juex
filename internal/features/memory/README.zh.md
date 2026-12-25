@@ -37,6 +37,11 @@ uv run scripts/migrate_v003.py /backup/home
 uv run scripts/migrate_v003.py /backup/home --assign notes=abcdef --output /staging/home
 ```
 
+独立的 `JUEX_HOME` 仍会继承 `~/.juex/juex.yaml`。演练时，转换和验证都使用同一个
+空的临时 `HOME`。正式切换默认 Home 时，停机后将 `~/.juex` 整体移到新的回滚
+路径，以该路径为来源，用已腾空的 `~/.juex` 作为 `--output`。独立实例先迁移默认层。
+工具会拒绝继承旧服务设置的目标。回滚时停止新进程、移开新目录，恢复原目录和二进制。
+
 目标目录必须是新路径。工具复制普通 Agent 的身份、Thread、Task、日程及配置，
 保留 Workspace 路径，从 Home 和 Agent 配置中移除服务设置。需另行核对导入项和
 外部 Workspace 配置。指定归属的普通条目写为 `import-<id>.md`。结构化历史、

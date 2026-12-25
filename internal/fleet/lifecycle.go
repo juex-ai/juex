@@ -174,11 +174,12 @@ func (m *Manager) stopEntryMode(
 	}
 	shutdownCtx, cancel := context.WithTimeout(ctx, m.probeTimeout)
 	restartAcknowledged := false
-	if mode == restartIfIdle {
+	switch mode {
+	case restartIfIdle:
 		restartAcknowledged, err = m.deps.requestIdleRestart(shutdownCtx, runtimeState)
-	} else if mode == restartNow {
+	case restartNow:
 		restartAcknowledged, err = m.deps.requestRestart(shutdownCtx, runtimeState)
-	} else {
+	default:
 		err = m.deps.requestShutdown(shutdownCtx, runtimeState)
 	}
 	cancel()
@@ -263,7 +264,8 @@ func (m *Manager) restart(
 func (m *Manager) restartEntry(
 	ctx context.Context,
 	entry agentstate.RegistryEntry,
-	requireEligible bool, mode stopMode,
+	requireEligible bool,
+	mode stopMode,
 ) (RestartResult, error) {
 	status := m.inspectStatus(ctx, entry)
 	result := RestartResult{AgentStatus: status}

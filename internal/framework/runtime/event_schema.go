@@ -200,6 +200,11 @@ func validatePolicyErroredPayload(payload any) error {
 	if value.Error == "" {
 		return fmt.Errorf("policy errored payload requires error")
 	}
+	// Recorded Memory recall failures remain part of the Thread journal
+	// even when the current Agent does not run a recall policy.
+	if value.ModuleID == "memory" && value.PolicyPoint == "input_preparation" && value.Name == "memory-recall" {
+		return nil
+	}
 	return validatePolicyIdentity(value.ModuleID, value.PolicyPoint)
 }
 

@@ -125,7 +125,8 @@ func (m *Manager) Config(selector string) (AgentConfig, error) {
 func (m *Manager) UpdateConfig(
 	ctx context.Context,
 	selector string,
-	content []byte, revision string,
+	content []byte,
+	revision string,
 ) (AgentConfig, RestartResult, error) {
 	entry, err := m.resolve(selector)
 	if err != nil {

@@ -418,7 +418,8 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request, selector s
 		configState, restarted, err := s.manager.UpdateConfig(
 			r.Context(),
 			selector,
-			[]byte(*body.Content), body.Revision,
+			[]byte(*body.Content),
+			body.Revision,
 		)
 		if err != nil {
 			writeFleetError(w, err)

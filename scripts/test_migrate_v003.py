@@ -1,7 +1,9 @@
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import yaml
 
@@ -12,6 +14,7 @@ class MigrateHomeTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
+        self.enterContext(patch.dict(os.environ, HOME=tmp.name, USERPROFILE=tmp.name))
         self.home = Path(tmp.name, "home")
         self.out = Path(tmp.name, "copy")
         self.memory = self.home / "services/memory"
@@ -66,6 +69,21 @@ class MigrateHomeTest(unittest.TestCase):
             self.assertFalse(self.out.exists())
         with self.assertRaises(ValueError):
             migrate(self.home, self.home / "out")
+
+    def test_default_home_is_relocated_before_cutover(self):
+        default = Path.home() / ".juex"
+        self.home.rename(default)
+        original = (default / "juex.yaml").read_bytes()
+        with self.assertRaisesRegex(ValueError, "would inherit"):
+            migrate(default, self.out)
+        self.assertFalse(self.out.exists())
+        backup = Path.home() / "rollback"
+        default.rename(backup)
+        migrate(backup, default, ["safe=bbbbbb"])
+        self.assertEqual((backup / "juex.yaml").read_bytes(), original)
+        self.assertEqual(yaml.safe_load((default / "juex.yaml").read_text()),
+                         {"fleet": {"addr": "127.0.0.1:1234"}})
+        self.assertTrue((default / "agents/bbbbbb/modules/memory/import-safe.md").is_file())
 
     def test_refuses_incomplete_snapshots(self):
         for name in ("services/memory/state/intent.json", "agents/aaaaaa/runtime.json",
