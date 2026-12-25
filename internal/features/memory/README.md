@@ -48,6 +48,14 @@ uv run scripts/migrate_v003.py /backup/home
 uv run scripts/migrate_v003.py /backup/home --assign notes=abcdef --output /staging/home
 ```
 
+A distinct `JUEX_HOME` inherits `~/.juex/juex.yaml`. For a rehearsal, use an
+empty temporary `HOME` for both conversion and validation. For a default Home
+cutover, move the stopped `~/.juex` intact to a new rollback path, then use that
+path as the source and the now absent `~/.juex` as `--output`. For a separate
+instance, migrate the default layer first. The tool refuses a destination
+that would inherit retired settings. To roll back, stop the new processes,
+move the staged directory aside and restore the original path and binary.
+
 Use a fresh destination. The tool copies ordinary Agent identities, Threads,
 Tasks, schedules and configuration, preserving Workspace paths. It removes
 service settings from the Home and Agent overlays. Review imports and external

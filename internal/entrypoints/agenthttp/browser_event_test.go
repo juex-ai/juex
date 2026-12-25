@@ -177,6 +177,16 @@ func TestBrowserEventAcceptsTypedPayload(t *testing.T) {
 	}
 }
 
+func TestBrowserReplaysRecordedMemoryFailure(t *testing.T) {
+	event := events.Event{Type: "policy.errored", SchemaVersion: 1, ReplayPolicy: events.ReplayIgnorable, Payload: map[string]any{
+		"module_id": "memory", "policy_point": "input_preparation", "name": "memory-recall", "source": "builtin", "error": "service unavailable",
+	}}
+	got, visible, err := browserEventFromRuntime(event, statusapi.Snapshot{})
+	if err != nil || !visible || !bytes.Contains(got.Payload, []byte("service unavailable")) {
+		t.Fatalf("replay: %s visible=%t err=%v", got.Payload, visible, err)
+	}
+}
+
 func TestBrowserEventFromRuntimeNormalizesReplayPayload(t *testing.T) {
 	got, visible, err := browserEventFromRuntime(events.Event{
 		ID:   "turn-1",

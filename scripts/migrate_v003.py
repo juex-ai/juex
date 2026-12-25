@@ -142,6 +142,16 @@ def migrate(source, output=None, assignments=()):
     if output is None:
         return
 
+    # An instance Home still reads the default Home first. Keep the original
+    # intact and require an isolated preview or a separate rollback directory.
+    default = Path.home() / ".juex" / "juex.yaml"
+    if local_config(default) is not None:
+        raise ValueError(
+            f"JUEX_HOME would inherit retired settings from {default}. "
+            "Validate with an isolated HOME, then relocate the stopped default "
+            "Home to a rollback directory before switching."
+        )
+
     def ignored(directory, names):
         rel = Path(directory).relative_to(home)
         return [name for name in names if rel / name in exclude]
