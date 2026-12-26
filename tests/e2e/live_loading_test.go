@@ -71,6 +71,34 @@ providers:
 	}
 }
 
+func TestLiveBinary_SendWaitPrintsNonStreamingReplies(t *testing.T) {
+	bin := buildJuex(t)
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, chatCompletionResponse("non-streaming answer"))
+	}))
+	defer provider.Close()
+	home, work := t.TempDir(), t.TempDir()
+	if err := os.MkdirAll(filepath.Join(work, ".juex"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFleetProviderConfig(t, work, provider.URL)
+	t.Cleanup(func() { stopLiveAgent(t, bin, home, work) })
+	if _, stderr, err := runAgentStateCommand(bin, home, work, "thread", "create", "--alias", "reviewer"); err != nil {
+		t.Fatalf("create Worker: %v\n%s", err, stderr)
+	}
+	for _, args := range [][]string{
+		{"agent", "send", "-w", "hello Main"},
+		{"thread", "send", "reviewer", "--wait", "hello Worker"},
+	} {
+		stdout, stderr, err := runAgentStateCommand(bin, home, work, args...)
+		receipt, reply, _ := strings.Cut(stdout, "\n")
+		if err != nil || !strings.HasPrefix(receipt, "accepted #") || reply != "non-streaming answer\n" {
+			t.Errorf("%v: %v\nstdout: %q\nstderr: %s", args, err, stdout, stderr)
+		}
+	}
+}
+
 func TestLiveBinary_HiddenAgentRuntimeHasNoExtraTCPListener(t *testing.T) {
 	bin := buildJuex(t)
 	for _, test := range []struct {

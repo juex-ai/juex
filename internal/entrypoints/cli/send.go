@@ -147,6 +147,7 @@ func readSendInput(cmd *cobra.Command, args []string, hasAttachments bool) (stri
 func waitForInput(cmd *cobra.Command, client *agentClient, receipt sendReceipt, jsonOut bool) error {
 	turnID := receipt.TurnID
 	settled := false
+	printer := waitPrinter{out: cmd.OutOrStdout()}
 	err := client.stream(cmd.Context(), receipt.ThreadID, receipt.Cursor, func(event streamEvent) (bool, error) {
 		if turnID == "" && (event.Type == "pending_input.promoted" || event.Type == "pending_input.draining" || event.Type == "pending_input.drained") {
 			var payload struct {
@@ -166,7 +167,7 @@ func waitForInput(cmd *cobra.Command, client *agentClient, receipt sendReceipt, 
 		if jsonOut {
 			cmdPrintln(cmd, compactJSON(event))
 		} else {
-			printWaitEvent(cmd, event)
+			printer.print(event)
 		}
 		switch event.Type {
 		case "turn.completed":
@@ -200,22 +201,44 @@ func waitForInput(cmd *cobra.Command, client *agentClient, receipt sendReceipt, 
 	return nil
 }
 
-func printWaitEvent(cmd *cobra.Command, event streamEvent) {
-	if event.Type == "llm.output_delta" {
+type waitPrinter struct {
+	out          io.Writer
+	streamedText bool
+}
+
+func (p *waitPrinter) print(event streamEvent) {
+	switch event.Type {
+	case "llm.requested", "llm.retry":
+		p.streamedText = false
+	case "llm.output_delta":
+		var delta struct {
+			Kind string `json:"kind"`
+			Text string `json:"text"`
+		}
+		if json.Unmarshal(event.Payload, &delta) == nil && delta.Text != "" {
+			fmt.Fprint(p.out, delta.Text)
+			if delta.Kind != "reasoning" {
+				p.streamedText = true
+			}
+		}
+	case "llm.responded":
+		// Deltas are transient. Non-streaming requests and journal replay can
+		// deliver the full response as the only source of assistant text.
+		if p.streamedText {
+			p.streamedText = false
+			return
+		}
 		var payload struct {
 			Text string `json:"text"`
 		}
 		if json.Unmarshal(event.Payload, &payload) == nil {
-			fmt.Fprint(cmd.OutOrStdout(), payload.Text)
+			fmt.Fprint(p.out, payload.Text)
 		}
-		return
-	}
-	if event.Type == "turn.completed" {
-		fmt.Fprintln(cmd.OutOrStdout())
-		return
+	case "turn.completed":
+		fmt.Fprintln(p.out)
 	}
 	if strings.HasPrefix(event.Type, "tool.") || strings.HasPrefix(event.Type, "context.") || event.Type == "llm.retry" {
-		fmt.Fprintf(cmd.OutOrStdout(), "[%s]\n", event.Type)
+		fmt.Fprintf(p.out, "[%s]\n", event.Type)
 	}
 }
 

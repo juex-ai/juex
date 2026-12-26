@@ -17,6 +17,7 @@ func TestWaitForInputFiltersOtherTurnsAndReportsTerminalJSON(t *testing.T) {
 	client, closeClient := newSendStreamTestClient(t, []string{
 		`{"id":"other","type":"turn.completed","turn_id":"turn-other"}`,
 		`{"id":"delta","type":"llm.output_delta","turn_id":"turn-1","payload":{"text":"done"}}`,
+		`{"id":"reply","type":"llm.responded","turn_id":"turn-1","payload":{"text":"done"}}`,
 		`{"id":"terminal","type":"turn.completed","turn_id":"turn-1"}`,
 	})
 	defer closeClient()
@@ -26,9 +27,70 @@ func TestWaitForInputFiltersOtherTurnsAndReportsTerminalJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := output.String()
-	if strings.Contains(got, "turn-other") || !strings.Contains(got, `"type":"llm.output_delta"`) ||
+	if strings.Count(got, "\n") != 4 || strings.Contains(got, "turn-other") ||
+		!strings.Contains(got, `"type":"llm.output_delta"`) || !strings.Contains(got, `"type":"llm.responded"`) ||
 		!strings.Contains(got, `"type":"input.terminal"`) || !strings.Contains(got, `"state":"succeeded"`) {
 		t.Fatalf("wait output = %q", got)
+	}
+}
+
+func TestWaitForInputRendersEachReplyOnce(t *testing.T) {
+	tests := []struct {
+		name   string
+		events []string
+		want   string
+	}{
+		{
+			name: "non-streaming or replay",
+			events: []string{
+				`{"type":"llm.responded","turn_id":"other","payload":{"text":"unrelated"}}`,
+				`{"type":"llm.responded","turn_id":"t","payload":{"text":"第一行\n第二行","thinking":"hidden"}}`,
+			},
+			want: "第一行\n第二行\n",
+		},
+		{
+			name: "streamed text then a non-streaming reply after tools",
+			events: []string{
+				`{"type":"llm.output_delta","turn_id":"t","payload":{"kind":"text","text":"one"}}`,
+				`{"type":"llm.output_delta","turn_id":"t","payload":{"kind":"text","text":" two\n"}}`,
+				`{"type":"llm.responded","turn_id":"t","payload":{"text":"one two\n"}}`,
+				`{"type":"tool.completed","turn_id":"t"}`,
+				`{"type":"llm.requested","turn_id":"t"}`,
+				`{"type":"llm.responded","turn_id":"t","payload":{"text":"done"}}`,
+			},
+			want: "one two\n[tool.completed]\ndone\n",
+		},
+		{
+			name: "reasoning and empty deltas do not replace the answer",
+			events: []string{
+				`{"type":"llm.output_delta","turn_id":"t","payload":{"kind":"reasoning","text":"thinking\n"}}`,
+				`{"type":"llm.output_delta","turn_id":"t","payload":{"kind":"text","text":""}}`,
+				`{"type":"llm.responded","turn_id":"t","payload":{"text":"answer"}}`,
+			},
+			want: "thinking\nanswer\n",
+		},
+		{
+			name: "retry after a partial stream",
+			events: []string{
+				`{"type":"llm.output_delta","turn_id":"t","payload":{"kind":"text","text":"partial\n"}}`,
+				`{"type":"llm.retry","turn_id":"t","payload":{"will_retry":true}}`,
+				`{"type":"llm.responded","turn_id":"t","payload":{"text":"recovered"}}`,
+			},
+			want: "partial\n[llm.retry]\nrecovered\n",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			client, closeClient := newSendStreamTestClient(t, append(test.events, `{"type":"turn.completed","turn_id":"t"}`))
+			defer closeClient()
+			cmd, output := sendWaitTestCommand()
+			if err := waitForInput(cmd, client, sendReceipt{ThreadID: "0", TurnID: "t"}, false); err != nil {
+				t.Fatal(err)
+			}
+			if got := output.String(); got != test.want {
+				t.Fatalf("wait output = %q, want %q", got, test.want)
+			}
+		})
 	}
 }
 
