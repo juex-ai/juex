@@ -240,8 +240,9 @@ Generation 前，检查修正后的摘要是否满足成功请求的输出预算
 
 Prompt assembly 使用已注册的 context contributor。稳定 guidance、Hook
 context、Thread state 和每次请求的 recitation 在该接口汇合。Generation 边界
-活动不是普通 Provider 对话。Operating context 只贡献 cwd、OS 与时间；Shell
-拥有执行指导。agents-md Module 拥有指导文件的自动读取，关闭它不改变显式文件
+活动不是普通 Provider 对话。Operating context 提供 cwd、OS 与时间，并在有
+Agent 状态目录时标明其可读写路径及当前和归档对话的位置。Shell 拥有执行指导。
+agents-md Module 拥有指导文件的自动读取，关闭它不改变显式文件
 工具的访问权限。
 
 MCP transport 属于 Agent，避免重复进程、认证、catalog 和 Notification。

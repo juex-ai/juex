@@ -28,12 +28,12 @@ func (m *Module) Context(_ context.Context, request runtimemodule.ContextRequest
 	}
 	return []runtimemodule.ContextSection{{
 		Key: "operating_context", Label: "Operating Context", Source: "runtime",
-		Text: operatingContext(m.WorkDir, m.Now), Projection: runtimemodule.ContextProjectionSystemPrompt,
+		Text: operatingContext(m.WorkDir, request.Runtime.AgentStateDir, m.Now), Projection: runtimemodule.ContextProjectionSystemPrompt,
 		Budget: runtimemodule.UnboundedContextBudget(),
 	}}, nil
 }
 
-func operatingContext(workDir string, nowFn func() time.Time) string {
+func operatingContext(workDir, stateDir string, nowFn func() time.Time) string {
 	now := time.Now
 	if nowFn != nil {
 		now = nowFn
@@ -49,6 +49,9 @@ func operatingContext(workDir string, nowFn func() time.Time) string {
 		fmt.Sprintf("- cwd: %s", cwd),
 		fmt.Sprintf("- os: %s/%s", runtime.GOOS, runtime.GOARCH),
 		fmt.Sprintf("- time: %s", now().UTC().Format(time.RFC3339)),
+	}
+	if stateDir != "" {
+		lines = append(lines, fmt.Sprintf("- Agent state dir (read/write): %s (current conversations in threads/, archived in archive/)", stateDir))
 	}
 	return strings.Join(lines, "\n")
 }
