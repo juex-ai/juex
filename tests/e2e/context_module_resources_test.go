@@ -42,6 +42,10 @@ func (p *contextResourceProvider) Complete(_ context.Context, system string, his
 			p.t.Errorf("%s context does not match enabled=%v: %s", module, p.cfg.ModuleEnabled(module), system)
 		}
 	}
+	state := "Agent state dir (read/write): " + p.cfg.AgentStateDir
+	if strings.Contains(system, state) != p.cfg.ModuleEnabled(operatingcontextmodule.ModuleID) {
+		p.t.Errorf("Agent state directory does not match operating context policy: %s", system)
+	}
 	if !p.cfg.ModuleEnabled(scratchpadmodule.ModuleID) && strings.Contains(system, p.path) {
 		p.t.Errorf("disabled scratchpad path published: %s", system)
 	}
@@ -78,7 +82,7 @@ func TestContextModulesOwnThreadResources(t *testing.T) {
 				if err := os.WriteFile(filepath.Join(work, "AGENTS.md"), []byte("guidance-fixture-725"), 0600); err != nil {
 					t.Fatal(err)
 				}
-				cfg := config.Config{ModuleInventory: modulecatalog.Inventory(), Preset: config.PresetMinimal, WorkDir: work, AgentStateDir: filepath.Join(work, "state"), Modules: config.ModulePolicy{
+				cfg := config.Config{ModuleInventory: modulecatalog.Inventory(), Preset: config.PresetMinimal, WorkDir: work, AgentStateDir: t.TempDir(), Modules: config.ModulePolicy{
 					scratchpadmodule.ModuleID: {Enabled: enabled.scratch}, agentsmdmodule.ModuleID: {Enabled: enabled.agents}, operatingcontextmodule.ModuleID: {Enabled: enabled.operating}, shellmodule.ModuleID: {Enabled: enabled.shell},
 				}}
 				cfg.Compaction = config.DefaultCompactionConfig()

@@ -295,7 +295,9 @@ Framework preserves literal blocks during heading normalization and parsing.
 Prompt assembly consumes registered context contributors. Stable guidance,
 Hook context, Thread state, and per-request recitation meet at this interface.
 Generation boundary activity is not ordinary Provider dialogue. Operating
-context contributes only cwd, OS and time; Shell owns its execution guidance.
+context reports cwd, OS, time and, when available, the writable Agent state
+directory with current and archived conversation locations. Shell owns its
+execution guidance.
 The agents-md Module owns automatic guidance-file reads, and disabling it does
 not change explicit file-tool permissions.
 
